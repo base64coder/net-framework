@@ -1,0 +1,11 @@
+# Network Service Template Auto-Configuration Classes
+# 
+# This file lists all auto-configuration classes that should be loaded.
+# Each line should contain a fully qualified class name.
+# Lines starting with # are comments and will be ignored.
+
+# Example auto-configuration
+com.dtc.core.bootstrap.autoconfigure.example.ExampleAutoConfiguration
+
+# Service port configuration auto-configuration
+com.dtc.core.bootstrap.config.ServicePortConfigurationAutoConfiguration

@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+package com.dtc.core.protobuf;
+
+option java_package = "com.dtc.core.protobuf";
+option java_outer_classname = "MqttPayloadProtos";
+
+/**
+ * MQTT Payload 通用消息格式
+ * 
+ * 用于在 MQTT PUBLISH 消息的 payload 中传输结构化数据
+ */
+
+// 传感器数据消息
+message SensorData {
+    int64 timestamp = 1;          // 时间戳（毫秒）
+    double temperature = 2;        // 温度
+    double humidity = 3;           // 湿度
+    string device_id = 4;          // 设备ID
+    map<string, string> metadata = 5; // 元数据
+}
+
+// 设备控制消息
+message DeviceControl {
+    string device_id = 1;          // 设备ID
+    string command = 2;            // 命令类型
+    map<string, string> parameters = 3; // 参数
+    int32 timeout = 4;             // 超时时间（秒）
+}
+
+// 状态更新消息
+message StatusUpdate {
+    string entity_id = 1;          // 实体ID
+    string status = 2;             // 状态值
+    int64 update_time = 3;         // 更新时间
+    map<string, string> attributes = 4; // 属性
+}
+
+// MQTT 通用数据消息（避免与 network_message.proto 中的 DataMessage 冲突）
+message MqttDataMessage {
+    string message_id = 1;         // 消息ID
+    string message_type = 2;       // 消息类型
+    int64 timestamp = 3;           // 时间戳
+    bytes payload = 4;             // 载荷（可以是任意 Protobuf 消息）
+    map<string, string> headers = 5; // 消息头
+}
