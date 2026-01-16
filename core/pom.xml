@@ -4,7 +4,7 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>com.dtc</groupId>
-        <artifactId>network-service-template</artifactId>
+        <artifactId>net-framework</artifactId>
         <version>1.0-SNAPSHOT</version>
     </parent>
 
@@ -18,7 +18,7 @@
         <!-- API依赖 -->
         <dependency>
             <groupId>com.dtc</groupId>
-            <artifactId>api</artifactId>
+            <artifactId>net-api</artifactId>
             <version>${project.version}</version>
         </dependency>
 

@@ -4,18 +4,17 @@
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>com.dtc</groupId>
-    <artifactId>network-service-template</artifactId>
     <version>1.0-SNAPSHOT</version>
     <packaging>pom</packaging>
 
-    <name>network-service-template</name>
+    <artifactId>net-framework</artifactId>
+    <name>net-framework</name>
     <description>网络服务模版</description>
 
     <modules>
-        <module>api</module>
         <module>core</module>
-        <module>net-framework</module>
-        <module>net-cluster</module>
+        <module>framework</module>
+        <module>extensions</module>
     </modules>
 
     <properties>
@@ -48,17 +47,8 @@
 
     <dependencyManagement>
         <dependencies>
-            <!-- 内部模块 -->
-            <dependency>
-                <groupId>com.dtc</groupId>
-                <artifactId>api</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.jetbrains</groupId>
-                <artifactId>annotations</artifactId>
-                <version>${jetbrains-annotation.version}</version>
-            </dependency>
+            <!-- 内部模块版本管理 -->
+            <!-- 注解依赖 -->
             <dependency>
                 <groupId>com.dtc</groupId>
                 <artifactId>net-annotations</artifactId>
@@ -66,10 +56,49 @@
             </dependency>
             <dependency>
                 <groupId>com.dtc</groupId>
-                <artifactId>net-framework</artifactId>
+                <artifactId>net-aop</artifactId>
                 <version>${project.version}</version>
             </dependency>
-
+            <dependency>
+                <groupId>com.dtc</groupId>
+                <artifactId>net-aot</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.dtc</groupId>
+                <artifactId>net-api</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.dtc</groupId>
+                <artifactId>core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.dtc</groupId>
+                <artifactId>net-beans</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.dtc</groupId>
+                <artifactId>net-context</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.dtc</groupId>
+                <artifactId>net-expression</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.dtc</groupId>
+                <artifactId>net-web</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.jetbrains</groupId>
+                <artifactId>annotations</artifactId>
+                <version>${jetbrains-annotation.version}</version>
+            </dependency>
             <!-- Jakarta EE -->
             <dependency>
                 <groupId>jakarta.inject</groupId>
@@ -200,11 +229,11 @@
             </dependency>
 
             <!-- Google Guice -->
-            <dependency>
-                <groupId>com.google.inject</groupId>
-                <artifactId>guice</artifactId>
-                <version>${guice.version}</version>
-            </dependency>
+<!--            <dependency>-->
+<!--                <groupId>com.google.inject</groupId>-->
+<!--                <artifactId>guice</artifactId>-->
+<!--                <version>${guice.version}</version>-->
+<!--            </dependency>-->
 
             <!-- AOP Alliance -->
             <dependency>

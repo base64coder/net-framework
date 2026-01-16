@@ -59,7 +59,7 @@ extensions/my-extension/
     <dependencies>
         <dependency>
             <groupId>com.dtc</groupId>
-            <artifactId>api</artifactId>
+           <artifactId>net-api</artifactId>
             <version>1.0-SNAPSHOT</version>
         </dependency>
         <dependency>
