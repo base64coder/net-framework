@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
+import com.dtc.framework.context.annotation.ImportSelector;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -36,7 +37,7 @@ import com.dtc.framework.context.event.SimpleEventMulticaster;
  * 注解驱动的应用上下文
  * 支撑特性 4(自动扫描), 5(配置类)
  */
-public class AnnotationConfigApplicationContext implements ApplicationContext {
+public class AnnotationConfigApplicationContext implements ConfigurableApplicationContext {
     private static final Logger log = LoggerFactory.getLogger(AnnotationConfigApplicationContext.class);
     private final DefaultListableBeanFactory beanFactory;
     private String[] basePackages;

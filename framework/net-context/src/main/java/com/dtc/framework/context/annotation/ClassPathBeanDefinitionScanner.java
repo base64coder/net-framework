@@ -2,6 +2,7 @@ package com.dtc.framework.context.annotation;
 
 import java.util.Set;
 
+import com.dtc.framework.context.type.AnnotationMetadata;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

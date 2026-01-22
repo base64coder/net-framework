@@ -16,11 +16,11 @@
     <modules>
         <module>net-annotations</module>
         <module>net-aop</module>
-        <module>net-aot</module>
         <module>net-api</module>
         <module>net-beans</module>
         <module>net-cluster</module>
         <module>net-context</module>
+        <module>net-core</module>
         <module>net-expression</module>
         <module>net-persistent</module>
         <module>net-web</module>

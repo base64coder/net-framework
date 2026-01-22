@@ -1,7 +1,7 @@
 package com.dtc.framework.context.annotation;
 
+import com.dtc.framework.context.type.MetadataReader;
 import com.dtc.framework.context.type.TypeFilter;
-import com.dtc.framework.context.type.classreading.MetadataReader;
 
 /**
  * 基于可分配类型的过滤器

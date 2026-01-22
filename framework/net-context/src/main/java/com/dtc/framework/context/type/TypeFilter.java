@@ -1,6 +1,5 @@
 package com.dtc.framework.context.type;
 
-import com.dtc.framework.context.type.classreading.MetadataReader;
 
 /**
  * 类型过滤器接口

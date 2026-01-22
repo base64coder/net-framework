@@ -59,11 +59,7 @@
                 <artifactId>net-aop</artifactId>
                 <version>${project.version}</version>
             </dependency>
-            <dependency>
-                <groupId>com.dtc</groupId>
-                <artifactId>net-aot</artifactId>
-                <version>${project.version}</version>
-            </dependency>
+            
             <dependency>
                 <groupId>com.dtc</groupId>
                 <artifactId>net-api</artifactId>
@@ -82,6 +78,11 @@
             <dependency>
                 <groupId>com.dtc</groupId>
                 <artifactId>net-context</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.dtc</groupId>
+                <artifactId>net-core</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

@@ -19,6 +19,7 @@
         <dependency>
             <groupId>com.dtc</groupId>
             <artifactId>net-api</artifactId>
+            <version>${project.version}</version>
         </dependency>
         <!-- Core依赖 -->
         <dependency>

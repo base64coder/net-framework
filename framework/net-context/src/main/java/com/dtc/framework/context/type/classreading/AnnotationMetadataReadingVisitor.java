@@ -6,7 +6,9 @@ import net.bytebuddy.jar.asm.ClassVisitor;
 import net.bytebuddy.jar.asm.Opcodes;
 import net.bytebuddy.jar.asm.Type;
 
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 public class AnnotationMetadataReadingVisitor extends ClassVisitor implements AnnotationMetadata {
@@ -97,6 +99,45 @@ public class AnnotationMetadataReadingVisitor extends ClassVisitor implements An
     @Override
     public boolean hasMetaAnnotation(String metaAnnotationName) {
         return false;
+    }
+
+    @Override
+    public boolean hasAllAnnotations(String... annotationNames) {
+        for (String annotationName : annotationNames) {
+            if (!hasAnnotation(annotationName)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    @Override
+    public boolean hasAnyAnnotation(String... annotationNames) {
+        for (String annotationName : annotationNames) {
+            if (hasAnnotation(annotationName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public Map<String, Object> getAnnotationAttributes(String annotationName) {
+        return getAnnotationAttributes(annotationName, false);
+    }
+
+    @Override
+    public Map<String, Object> getAnnotationAttributes(String annotationName, boolean classValuesAsString) {
+        // ASM-based implementation doesn't store annotation attributes
+        // Return empty map as this visitor only tracks annotation presence
+        return Collections.emptyMap();
+    }
+
+    @Override
+    public Map<String, Map<String, Object>> getAllAnnotationAttributes() {
+        // ASM-based implementation doesn't store annotation attributes
+        // Return empty map as this visitor only tracks annotation presence
+        return Collections.emptyMap();
     }
 }
 

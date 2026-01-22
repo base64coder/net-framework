@@ -37,6 +37,8 @@ public class ClassPathScanningCandidateComponentProvider {
     
     // 排除过滤器
     private final Set<TypeFilter> excludeFilters = new LinkedHashSet<>();
+
+    private String resourcePattern;
     
     // 是否使用默认过滤器
     private boolean useDefaultFilters = true;
@@ -73,6 +75,10 @@ public class ClassPathScanningCandidateComponentProvider {
      */
     public void setResourcePattern(String resourcePattern) {
         this.resourcePattern = resourcePattern;
+    }
+
+    public String getResourcePattern() {
+        return resourcePattern;
     }
     
     /**
