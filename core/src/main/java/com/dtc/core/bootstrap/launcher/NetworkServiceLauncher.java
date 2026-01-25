@@ -2,7 +2,6 @@ package com.dtc.core.bootstrap.launcher;
 
 import com.dtc.api.annotations.NotNull;
 import com.dtc.core.bootstrap.config.ServerConfiguration;
-import com.dtc.core.extensions.ExtensionBootstrap;
 import com.dtc.core.extensions.ExtensionManager;
 import com.dtc.core.network.netty.NettyBootstrap;
 import com.dtc.framework.beans.annotation.Inject;
@@ -26,7 +25,6 @@ public class NetworkServiceLauncher {
     private final @NotNull ServerConfiguration configuration;
     private final @NotNull ApplicationContext applicationContext;
     private final @NotNull NettyBootstrap nettyBootstrap;
-    private final @NotNull ExtensionBootstrap extensionBootstrap;
     private final @NotNull ExtensionManager extensionManager;
     private final @NotNull StartupBanner startupBanner;
     private final @NotNull java.util.Set<StartupHook> startupHooks;
@@ -35,13 +33,11 @@ public class NetworkServiceLauncher {
 
     @Inject
     public NetworkServiceLauncher(@NotNull ServerConfiguration configuration, @NotNull ApplicationContext applicationContext,
-            @NotNull NettyBootstrap nettyBootstrap, @NotNull ExtensionBootstrap extensionBootstrap,
-            @NotNull ExtensionManager extensionManager, @NotNull StartupBanner startupBanner,
-            @NotNull java.util.Set<StartupHook> startupHooks) {
+            @NotNull NettyBootstrap nettyBootstrap, @NotNull ExtensionManager extensionManager,
+            @NotNull StartupBanner startupBanner, @NotNull java.util.Set<StartupHook> startupHooks) {
         this.configuration = configuration;
         this.applicationContext = applicationContext;
         this.nettyBootstrap = nettyBootstrap;
-        this.extensionBootstrap = extensionBootstrap;
         this.extensionManager = extensionManager;
         this.startupBanner = startupBanner;
         this.startupHooks = startupHooks;
@@ -75,12 +71,9 @@ public class NetworkServiceLauncher {
                 nettyBootstrap.startServer().join();
                 log.info("✅ Netty 服务器启动完成");
 
-                // 2. 启动扩展系统
-                log.info("🔌 启动扩展系统...");
-                extensionBootstrap.startExtensionSystem().join();
-                log.info("✅ 扩展系统启动完成");
+                // 注意：扩展系统已在 NetworkService.start() 中启动，这里不再重复启动
 
-                // 3. 执行启动钩子
+                // 2. 执行启动钩子
                 if (!startupHooks.isEmpty()) {
                     log.info("🪝 执行启动钩子...");
                     for (StartupHook hook : startupHooks) {
@@ -119,10 +112,9 @@ public class NetworkServiceLauncher {
 
         return CompletableFuture.runAsync(() -> {
             try {
-                // 1. 停止扩展系统
-                extensionBootstrap.stopExtensionSystem().join();
+                // 注意：扩展系统已在 NetworkService.stop() 中停止，这里不再重复停止
 
-                // 2. 停止Netty服务器
+                // 1. 停止Netty服务器
                 nettyBootstrap.stopServer().join();
 
                 started = false;

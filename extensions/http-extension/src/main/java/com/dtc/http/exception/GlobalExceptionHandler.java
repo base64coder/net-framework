@@ -68,13 +68,30 @@ public class GlobalExceptionHandler {
      */
     @NotNull
     private HttpResponseEx convertToHttpResponse(@NotNull ResponseEntity<?> responseEntity, @NotNull HttpRequestEx request) {
+        ResponseEntity<?> convertedEntity;
+        
         if (apiResponseConverter != null) {
             Locale locale = parseLocale(request);
-            return apiResponseConverter.convert(responseEntity, locale);
+            convertedEntity = apiResponseConverter.convert(responseEntity, locale);
         } else {
             // 使用 HttpResponseExtension 转换
-            return (HttpResponseEx) httpResponseExtension.toProtocolResponse(responseEntity);
+            Object protocolResponse = httpResponseExtension.toProtocolResponse(responseEntity);
+            // HttpResponseExtension 直接返回 ResponseEntity，不需要转换
+            if (protocolResponse instanceof ResponseEntity) {
+                convertedEntity = (ResponseEntity<?>) protocolResponse;
+            } else {
+                convertedEntity = responseEntity;
+            }
         }
+        
+        // 将 ResponseEntity 转换为 HttpResponseEx
+        return HttpResponseEx.builder()
+                .statusCode(convertedEntity.getStatusCode())
+                .statusMessage(convertedEntity.getStatusMessage())
+                .body(convertedEntity.getBody() != null ? convertedEntity.getBody().toString() : null)
+                .contentType(convertedEntity.getContentType())
+                .timestamp(convertedEntity.getTimestamp())
+                .build();
     }
     
     /**
@@ -163,12 +180,7 @@ public class GlobalExceptionHandler {
             responseEntity = i18nHandler.processResponseEntity(responseEntity, locale);
         }
         
-        if (apiResponseConverter != null) {
-            Locale locale = parseLocale(request);
-            return apiResponseConverter.convert(responseEntity, locale);
-        } else {
-            return (HttpResponseEx) httpResponseExtension.toProtocolResponse(responseEntity);
-        }
+        return convertToHttpResponse(responseEntity, request);
     }
     
     /**

@@ -29,6 +29,8 @@ import com.dtc.core.network.http.HttpRequestEx;
 import com.dtc.core.network.http.HttpRequestHandler;
 import com.dtc.core.network.http.HttpResponseEx;
 import com.dtc.core.network.http.HttpResponseHandler;
+import com.dtc.core.network.ResponseEntity;
+import com.dtc.core.network.RequestEntity;
 import com.dtc.core.network.http.HttpRouteManager;
 import com.dtc.core.network.http.HttpServer;
 import com.dtc.core.network.http.middleware.AuthMiddleware;
@@ -232,8 +234,16 @@ public class HttpExtension extends StatisticsAware implements ExtensionMain, Pro
 
         try {
             // 创建错误响应
-            HttpResponseEx errorResponse = responseHandler.createErrorResponse(500,
+            ResponseEntity<String> errorEntity = responseHandler.createErrorResponse(500,
                     "Internal Server Error", cause.getMessage());
+            // 将 ResponseEntity 转换为 HttpResponseEx
+            HttpResponseEx errorResponse = HttpResponseEx.builder()
+                    .statusCode(errorEntity.getStatusCode())
+                    .statusMessage(errorEntity.getStatusMessage())
+                    .body(errorEntity.getBody())
+                    .contentType(errorEntity.getContentType())
+                    .timestamp(errorEntity.getTimestamp())
+                    .build();
             ctx.writeAndFlush(errorResponse);
         } catch (Exception e) {
             log.error("Failed to send error response to client: {}", clientAddress, e);
@@ -631,12 +641,55 @@ public class HttpExtension extends StatisticsAware implements ExtensionMain, Pro
             if (message instanceof HttpRequestEx) {
                 HttpRequestEx httpRequest = (HttpRequestEx) message;
                 try {
-                    HttpResponseEx response = requestHandler.handleRequest(httpRequest);
+                    // 将 HttpRequestEx 转换为 RequestEntity
+                    Map<String, Object> protocolAttributes = new HashMap<>();
+                    protocolAttributes.put("method", httpRequest.getMethod());
+                    protocolAttributes.put("uri", httpRequest.getUri());
+                    protocolAttributes.put("queryParameters", httpRequest.getQueryParams());
+                    
+                    RequestEntity.Builder<String> requestBuilder = new RequestEntity.Builder<String>()
+                            .protocol("HTTP")
+                            .path(httpRequest.getPath())
+                            .headers(httpRequest.getHeaders())
+                            .body(httpRequest.getBody())
+                            .contentType(httpRequest.getContentType())
+                            .protocolAttributes(protocolAttributes);
+                    
+                    if (httpRequest.getClientId() != null) {
+                        requestBuilder.clientId(httpRequest.getClientId());
+                    }
+                    if (httpRequest.getTimestamp() > 0) {
+                        requestBuilder.timestamp(httpRequest.getTimestamp());
+                    }
+                    
+                    RequestEntity<String> requestEntity = requestBuilder.build();
+                    
+                    // 处理请求
+                    ResponseEntity<String> responseEntity = requestHandler.handleRequest(requestEntity);
+                    
+                    // 将 ResponseEntity 转换为 HttpResponseEx
+                    HttpResponseEx response = HttpResponseEx.builder()
+                            .statusCode(responseEntity.getStatusCode())
+                            .statusMessage(responseEntity.getStatusMessage())
+                            .body(responseEntity.getBody())
+                            .contentType(responseEntity.getContentType())
+                            .timestamp(responseEntity.getTimestamp())
+                            .build();
+                    
                     log.debug("HTTP request processed: {} {}", httpRequest.getMethod(), httpRequest.getPath());
                     return response;
                 } catch (Exception e) {
                     log.error("Error processing HTTP request", e);
-                    return responseHandler.createErrorResponse(500, "Internal Server Error", e.getMessage());
+                    ResponseEntity<String> errorEntity = responseHandler.createErrorResponse(500, "Internal Server Error", e.getMessage());
+                    // 将 ResponseEntity 转换为 HttpResponseEx
+                    HttpResponseEx errorResponse = HttpResponseEx.builder()
+                            .statusCode(errorEntity.getStatusCode())
+                            .statusMessage(errorEntity.getStatusMessage())
+                            .body(errorEntity.getBody())
+                            .contentType(errorEntity.getContentType())
+                            .timestamp(errorEntity.getTimestamp())
+                            .build();
+                    return errorResponse;
                 }
             }
             return null;
@@ -696,8 +749,16 @@ public class HttpExtension extends StatisticsAware implements ExtensionMain, Pro
      */
     private void sendErrorResponse(@NotNull ChannelHandlerContext ctx, @NotNull String errorMessage) {
         try {
-            HttpResponseEx errorResponse = responseHandler.createErrorResponse(500, "Internal Server Error",
+            ResponseEntity<String> errorEntity = responseHandler.createErrorResponse(500, "Internal Server Error",
                     errorMessage);
+            // 将 ResponseEntity 转换为 HttpResponseEx
+            HttpResponseEx errorResponse = HttpResponseEx.builder()
+                    .statusCode(errorEntity.getStatusCode())
+                    .statusMessage(errorEntity.getStatusMessage())
+                    .body(errorEntity.getBody())
+                    .contentType(errorEntity.getContentType())
+                    .timestamp(errorEntity.getTimestamp())
+                    .build();
             ctx.writeAndFlush(errorResponse);
         } catch (Exception e) {
             log.error("Failed to send error response to client: {}", ctx.channel().remoteAddress(), e);
