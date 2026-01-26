@@ -13,8 +13,8 @@ import com.dtc.core.network.ResponseEntity;
  * 记录 HTTP 请求和响应的详细信息
  * 
  * 开发者可以继承此类并重写以下方法来自定义日志记录行为：
- * - {@link #logRequest(HttpRequestEx)} - 记录请求信息
- * - {@link #logResponse(HttpRequestEx, HttpResponseEx)} - 记录响应信息
+ * - {@link #logRequest(RequestEntity)} - 记录请求信息
+ * - {@link #logResponse(RequestEntity, ResponseEntity)} - 记录响应信息
  * 
  * 框架会自动从 IoC 容器中加载实现了此类的 Bean 实例。
  * 
@@ -23,13 +23,13 @@ import com.dtc.core.network.ResponseEntity;
  * &#64;Component
  * public class CustomLoggingMiddleware extends LoggingMiddleware {
  *     &#64;Override
- *     protected void logRequest(HttpRequestEx request) {
+ *     protected void logRequest(RequestEntity&lt;?&gt; request) {
  *         // 实现自定义的请求日志记录逻辑
  *         customLogger.log("Request: " + request.getPath());
  *     }
  *     
  *     &#64;Override
- *     protected void logResponse(HttpRequestEx request, HttpResponseEx response) {
+ *     protected void logResponse(RequestEntity&lt;?&gt; request, ResponseEntity&lt;String&gt; response) {
  *         // 实现自定义的响应日志记录逻辑
  *         customLogger.log("Response: " + response.getStatusCode());
  *     }

@@ -149,16 +149,6 @@ public class ServletToHttpResponseExAdapter extends HttpServletResponseWrapper {
     }
     
     /**
-     * 转换为 ResponseEntity（保持向后兼容的方法名）
-     * @deprecated 使用 {@link #toResponseEntity()} 替代
-     */
-    @Deprecated
-    @NotNull
-    public ResponseEntity<String> toHttpResponseEx() {
-        return toResponseEntity();
-    }
-    
-    /**
      * 获取状态码
      */
     public int getStatusCode() {

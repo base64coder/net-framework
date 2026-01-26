@@ -16,10 +16,10 @@ import com.dtc.core.network.ResponseEntity;
 import jakarta.servlet.http.HttpServletResponse;
 
 /**
- * Servlet到HttpResponseEx适配器测试
+ * Servlet到ResponseEntity适配器测试
  */
 // @ExtendWith(MockitoExtension.class) // 暂时注释掉，因为缺少 MockitoExtension 依赖
-@DisplayName("Servlet到HttpResponseEx适配器测试")
+@DisplayName("Servlet到ResponseEntity适配器测试")
 public class ServletToHttpResponseExAdapterTest {
 
     @Mock
@@ -68,7 +68,7 @@ public class ServletToHttpResponseExAdapterTest {
     void testSetHeader() {
         adapter.setHeader("Content-Type", "application/json");
         
-        ResponseEntity<String> response = adapter.toHttpResponseEx();
+        ResponseEntity<String> response = adapter.toResponseEntity();
         assertEquals("application/json", response.getHeaders().get("content-type"));
     }
 
@@ -78,7 +78,7 @@ public class ServletToHttpResponseExAdapterTest {
         adapter.addHeader("X-Custom", "value1");
         adapter.addHeader("X-Custom", "value2");
         
-        ResponseEntity<String> response = adapter.toHttpResponseEx();
+        ResponseEntity<String> response = adapter.toResponseEntity();
         String headerValue = response.getHeaders().get("x-custom");
         assertNotNull(headerValue);
         assertTrue(headerValue.contains("value1"));
@@ -90,7 +90,7 @@ public class ServletToHttpResponseExAdapterTest {
     void testSetContentType() {
         adapter.setContentType("text/html");
         
-        ResponseEntity<String> response = adapter.toHttpResponseEx();
+        ResponseEntity<String> response = adapter.toResponseEntity();
         assertEquals("text/html", response.getContentType());
     }
 
@@ -101,20 +101,20 @@ public class ServletToHttpResponseExAdapterTest {
         writer.write("Hello World");
         writer.flush();
         
-        HttpResponseEx response = adapter.toHttpResponseEx();
+        ResponseEntity<String> response = adapter.toResponseEntity();
         assertNotNull(response.getBody());
         assertTrue(response.getBody().contains("Hello World"));
     }
 
     @Test
-    @DisplayName("测试转换为HttpResponseEx")
-    void testToHttpResponseEx() throws Exception {
+    @DisplayName("测试转换为ResponseEntity")
+    void testToResponseEntity() throws Exception {
         adapter.setStatus(200);
         adapter.setHeader("Content-Type", "application/json");
         adapter.getWriter().write("{\"message\":\"test\"}");
         adapter.getWriter().flush();
         
-        ResponseEntity<String> response = adapter.toHttpResponseEx();
+        ResponseEntity<String> response = adapter.toResponseEntity();
         
         assertNotNull(response);
         assertEquals(200, response.getStatusCode());
@@ -137,7 +137,7 @@ public class ServletToHttpResponseExAdapterTest {
     @Test
     @DisplayName("测试空响应体")
     void testEmptyBody() {
-        ResponseEntity<String> response = adapter.toHttpResponseEx();
+        ResponseEntity<String> response = adapter.toResponseEntity();
         assertNotNull(response);
         // 空响应体可能为null或空字符串
     }

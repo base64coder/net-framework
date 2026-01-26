@@ -24,7 +24,6 @@ public class HttpRequestExtension implements ProtocolRequestExtension {
     @Override
     @NotNull
     public <T> RequestEntity<T> fromProtocolRequest(@NotNull Object protocolRequest) {
-        // HttpRequestEx 已废弃，不再支持从废弃类型转换
         // 如果传入的是 RequestEntity，直接返回
         if (protocolRequest instanceof RequestEntity) {
             @SuppressWarnings("unchecked")
@@ -33,7 +32,7 @@ public class HttpRequestExtension implements ProtocolRequestExtension {
         }
         throw new IllegalArgumentException("Unsupported protocol request type: " + 
             (protocolRequest != null ? protocolRequest.getClass().getName() : "null") + 
-            ". Use RequestEntity instead of HttpRequestEx.");
+            ". Expected RequestEntity.");
     }
     
     @Override
@@ -44,8 +43,7 @@ public class HttpRequestExtension implements ProtocolRequestExtension {
                 requestEntity.getProtocol());
         }
         
-        // HttpRequestEx 已废弃，直接返回 RequestEntity
-        // 调用者应该直接使用 RequestEntity
+        // 直接返回 RequestEntity
         return requestEntity;
     }
     

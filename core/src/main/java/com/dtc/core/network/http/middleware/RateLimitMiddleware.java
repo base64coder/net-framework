@@ -14,7 +14,7 @@ import com.dtc.core.network.ResponseEntity;
  * 根据客户端 IP 对请求进行速率限制
  * 
  * 开发者可以继承此类并重写以下方法来自定义速率限制行为：
- * - {@link #getClientIdentifier(HttpRequestEx)} - 获取客户端标识符（默认使用 clientId）
+ * - {@link #getClientIdentifier(RequestEntity)} - 获取客户端标识符（默认使用 clientId）
  * - {@link #shouldRateLimit(String, int, long)} - 判断是否应该进行速率限制
  * 
  * 框架会自动从 IoC 容器中加载实现了此类的 Bean 实例。
@@ -28,9 +28,9 @@ import com.dtc.core.network.ResponseEntity;
  *     }
  *     
  *     &#64;Override
- *     protected String getClientIdentifier(HttpRequestEx request) {
+ *     protected String getClientIdentifier(RequestEntity&lt;?&gt; request) {
  *         // 使用 IP 地址作为客户端标识符
- *         return request.getRemoteAddress();
+ *         return request.getHeader("X-Forwarded-For");
  *     }
  * }
  * </pre>

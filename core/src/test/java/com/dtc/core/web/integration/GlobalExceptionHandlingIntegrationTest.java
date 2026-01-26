@@ -16,9 +16,9 @@ import com.dtc.annotations.web.GetMapping;
 import com.dtc.annotations.web.PostMapping;
 import com.dtc.annotations.web.RequestBody;
 import com.dtc.annotations.web.RestController;
-import com.dtc.core.network.http.HttpRequestEx;
-import com.dtc.core.network.http.HttpResponseEx;
 import com.dtc.core.network.http.HttpRouteManager;
+import com.dtc.core.network.RequestEntity;
+import com.dtc.core.network.ResponseEntity;
 import com.dtc.core.web.BeanProvider;
 import com.dtc.core.web.WebControllerScanner;
 import com.dtc.core.web.argument.HandlerMethodArgumentResolverComposite;
@@ -107,9 +107,11 @@ class GlobalExceptionHandlingIntegrationTest {
     static class TestExceptionHandler {
         
         @ExceptionHandler(IllegalArgumentException.class)
-        public HttpResponseEx handleIllegalArgument(IllegalArgumentException ex, HttpRequestEx request) {
-            return new HttpResponseEx.Builder()
+        public ResponseEntity<String> handleIllegalArgument(IllegalArgumentException ex, RequestEntity<?> request) {
+            return new ResponseEntity.Builder<String>()
+                .protocol("HTTP")
                 .statusCode(400)
+                .statusMessage("Bad Request")
                 .body("{\"error\":\"" + ex.getMessage() + "\"}")
                 .contentType("application/json")
                 .build();

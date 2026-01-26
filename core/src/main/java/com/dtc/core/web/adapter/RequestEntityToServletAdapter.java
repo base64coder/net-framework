@@ -23,19 +23,44 @@ import jakarta.servlet.http.HttpServletRequest;
  * RequestEntity 到 HttpServletRequest 的适配器
  * 将通用的 RequestEntity 适配为标准的 HttpServletRequest，以便 DispatcherServlet 可以处理
  * 
- * 直接实现 HttpServletRequest 接口，而不是继承 HttpServletRequestWrapper，
- * 因为我们是从 RequestEntity 转换，而不是包装一个现有的 HttpServletRequest。
+ * <p><b>为什么需要这个适配器？</b></p>
+ * <ul>
+ *   <li><b>协议无关性</b>：框架设计为支持多协议（HTTP、TCP、UDP、WebSocket、MQTT），
+ *       内部统一使用 {@link RequestEntity} 作为请求模型，保持框架一致性</li>
+ *   <li><b>集成需求</b>：当需要与 Spring 风格的 {@link DispatcherServlet} 集成时，
+ *       DispatcherServlet 要求 {@link HttpServletRequest} 接口，所以需要适配层</li>
+ *   <li><b>解耦设计</b>：核心框架不直接依赖 Servlet API，只在需要时才进行适配</li>
+ * </ul>
+ * 
+ * <p><b>为什么不直接使用 HttpServletRequest？</b></p>
+ * <ul>
+ *   <li>如果直接使用 {@link HttpServletRequest}，框架将只能支持 HTTP 协议</li>
+ *   <li>无法支持 TCP、UDP、WebSocket、MQTT 等其他协议</li>
+ *   <li>框架内部模型不统一（部分用 RequestEntity，部分用 HttpServletRequest）</li>
+ *   <li>未来扩展新协议时需要大量重构</li>
+ * </ul>
+ * 
+ * <p><b>使用场景</b></p>
+ * <ul>
+ *   <li>纯 HTTP 处理：直接使用 {@link RequestEntity}，不需要此适配器</li>
+ *   <li>DispatcherServlet 集成：需要此适配器将 {@link RequestEntity} 转换为 {@link HttpServletRequest}</li>
+ * </ul>
+ * 
+ * <p>直接实现 {@link HttpServletRequest} 接口，而不是继承 {@link jakarta.servlet.http.HttpServletRequestWrapper}，
+ * 因为我们是从 {@link RequestEntity} 转换，而不是包装一个现有的 {@link HttpServletRequest}。
  * 
  * @Author Jun Liu
  * @Date 2025.12.15
+ * @see RequestEntity
+ * @see com.dtc.core.network.http.UnifiedHttpRequestHandler
  */
-public class HttpRequestExToServletAdapter implements HttpServletRequest {
+public class RequestEntityToServletAdapter implements HttpServletRequest {
     
     private final RequestEntity<?> requestEntity;
     private final Map<String, String[]> parameterMap;
     private final BufferedReader reader;
     
-    public HttpRequestExToServletAdapter(@NotNull RequestEntity<?> requestEntity) {
+    public RequestEntityToServletAdapter(@NotNull RequestEntity<?> requestEntity) {
         this.requestEntity = requestEntity;
         this.parameterMap = buildParameterMap();
         this.reader = createReader();
@@ -118,16 +143,18 @@ public class HttpRequestExToServletAdapter implements HttpServletRequest {
     
     @Override
     public String getHeader(String name) {
-        return requestEntity.getHeaders().get(name.toLowerCase());
+        return requestEntity.getHeader(name);
     }
     
     @Override
     public Enumeration<String> getHeaders(String name) {
-        String value = getHeader(name);
-        if (value == null) {
-            return Collections.emptyEnumeration();
+        String value = requestEntity.getHeader(name);
+        if (value != null) {
+            List<String> values = new ArrayList<>();
+            values.add(value);
+            return Collections.enumeration(values);
         }
-        return Collections.enumeration(Collections.singletonList(value));
+        return Collections.emptyEnumeration();
     }
     
     @Override
@@ -154,8 +181,11 @@ public class HttpRequestExToServletAdapter implements HttpServletRequest {
         if (value == null) {
             return -1;
         }
-        // 简化实现，实际应该解析日期
-        return -1;
+        try {
+            return Long.parseLong(value);
+        } catch (NumberFormatException e) {
+            return -1;
+        }
     }
     
     @Override
@@ -177,27 +207,133 @@ public class HttpRequestExToServletAdapter implements HttpServletRequest {
     @Override
     public String getCharacterEncoding() {
         String contentType = getContentType();
-        if (contentType != null) {
-            int charsetIndex = contentType.indexOf("charset=");
-            if (charsetIndex >= 0) {
-                return contentType.substring(charsetIndex + 8).trim();
+        if (contentType != null && contentType.contains("charset=")) {
+            int index = contentType.indexOf("charset=");
+            String encoding = contentType.substring(index + 8).trim();
+            if (encoding.contains(";")) {
+                encoding = encoding.substring(0, encoding.indexOf(";")).trim();
             }
+            return encoding;
         }
         return "UTF-8";
     }
     
     @Override
     public void setCharacterEncoding(String env) throws UnsupportedEncodingException {
-        // 只读适配器，不支持设置字符编码
+        // RequestEntity 是只读的，无法设置字符编码
     }
     
     @Override
-    public BufferedReader getReader() throws UnsupportedEncodingException {
+    public BufferedReader getReader() throws IOException {
         return reader;
     }
     
     @Override
-    public jakarta.servlet.ServletInputStream getInputStream() {
+    public String getRemoteAddr() {
+        // 从协议属性中获取远程地址
+        Object remoteAddr = requestEntity.getProtocolAttribute("remoteAddr");
+        return remoteAddr != null ? remoteAddr.toString() : "unknown";
+    }
+    
+    @Override
+    public String getRemoteHost() {
+        return getRemoteAddr();
+    }
+    
+    @Override
+    public int getRemotePort() {
+        Object remotePort = requestEntity.getProtocolAttribute("remotePort");
+        if (remotePort instanceof Number) {
+            return ((Number) remotePort).intValue();
+        }
+        return -1;
+    }
+    
+    @Override
+    public String getLocalAddr() {
+        return "127.0.0.1";
+    }
+    
+    @Override
+    public String getLocalName() {
+        return "localhost";
+    }
+    
+    @Override
+    public int getLocalPort() {
+        Object localPort = requestEntity.getProtocolAttribute("localPort");
+        if (localPort instanceof Number) {
+            return ((Number) localPort).intValue();
+        }
+        return -1;
+    }
+    
+    @Override
+    public String getProtocol() {
+        Object version = requestEntity.getProtocolAttribute("version");
+        if (version != null) {
+            return version.toString();
+        }
+        return "HTTP/1.1";
+    }
+    
+    @Override
+    public String getScheme() {
+        return "http";
+    }
+    
+    
+    @Override
+    public String getContextPath() {
+        return "";
+    }
+    
+    @Override
+    public String getServletPath() {
+        return "";
+    }
+    
+    @Override
+    public String getPathInfo() {
+        return requestEntity.getPath();
+    }
+    
+    @Override
+    public String getPathTranslated() {
+        return getPathInfo();
+    }
+    
+    @Override
+    public boolean isSecure() {
+        return "https".equals(getScheme());
+    }
+    
+    @Override
+    public String getAuthType() {
+        return null;
+    }
+    
+    @Override
+    public Cookie[] getCookies() {
+        String cookieHeader = getHeader("Cookie");
+        if (cookieHeader == null || cookieHeader.isEmpty()) {
+            return null;
+        }
+        
+        List<Cookie> cookies = new ArrayList<>();
+        String[] cookiePairs = cookieHeader.split(";");
+        for (String pair : cookiePairs) {
+            String[] keyValue = pair.trim().split("=", 2);
+            if (keyValue.length == 2) {
+                Cookie cookie = new Cookie(keyValue[0].trim(), keyValue[1].trim());
+                cookies.add(cookie);
+            }
+        }
+        return cookies.toArray(new Cookie[0]);
+    }
+    
+    @Override
+    public jakarta.servlet.ServletInputStream getInputStream() throws IOException {
         String body = requestEntity.getBodyAsString();
         if (body == null) {
             body = "";
@@ -227,36 +363,6 @@ public class HttpRequestExToServletAdapter implements HttpServletRequest {
     }
     
     @Override
-    public String getRemoteAddr() {
-        return "127.0.0.1"; // 默认值，可以从 RequestEntity 的 protocolAttributes 扩展
-    }
-    
-    @Override
-    public String getRemoteHost() {
-        return getRemoteAddr();
-    }
-    
-    @Override
-    public int getRemotePort() {
-        return 0; // 默认值
-    }
-    
-    @Override
-    public String getLocalAddr() {
-        return "127.0.0.1";
-    }
-    
-    @Override
-    public String getLocalName() {
-        return "localhost";
-    }
-    
-    @Override
-    public int getLocalPort() {
-        return 8080; // 默认值
-    }
-    
-    @Override
     public String getServerName() {
         String host = requestEntity.getHeader("Host");
         if (host != null) {
@@ -280,87 +386,6 @@ public class HttpRequestExToServletAdapter implements HttpServletRequest {
             }
         }
         return 8080;
-    }
-    
-    @Override
-    public String getScheme() {
-        return "http"; // 默认值，可以从 RequestEntity 的 protocolAttributes 扩展
-    }
-    
-    @Override
-    public String getProtocol() {
-        Object version = requestEntity.getProtocolAttribute("version");
-        return version != null ? version.toString() : "HTTP/1.1";
-    }
-    
-    @Override
-    public String getContextPath() {
-        return "";
-    }
-    
-    @Override
-    public String getServletPath() {
-        return "";
-    }
-    
-    @Override
-    public String getPathInfo() {
-        return requestEntity.getPath();
-    }
-    
-    @Override
-    public String getPathTranslated() {
-        return null;
-    }
-    
-    @Override
-    public Principal getUserPrincipal() {
-        return null;
-    }
-    
-    @Override
-    public boolean isUserInRole(String role) {
-        return false;
-    }
-    
-    @Override
-    public boolean isSecure() {
-        return "https".equals(getScheme());
-    }
-    
-    @Override
-    public String getAuthType() {
-        return null;
-    }
-    
-    @Override
-    public String getRemoteUser() {
-        return null;
-    }
-    
-    @Override
-    public Cookie[] getCookies() {
-        String cookieHeader = getHeader("Cookie");
-        if (cookieHeader == null || cookieHeader.isEmpty()) {
-            return null;
-        }
-        // 简化实现，实际应该解析 Cookie
-        return new Cookie[0];
-    }
-    
-    @Override
-    public java.util.Locale getLocale() {
-        String acceptLanguage = getHeader("Accept-Language");
-        if (acceptLanguage != null && !acceptLanguage.isEmpty()) {
-            // 简化实现，实际应该解析 Accept-Language
-            return java.util.Locale.getDefault();
-        }
-        return java.util.Locale.getDefault();
-    }
-    
-    @Override
-    public Enumeration<java.util.Locale> getLocales() {
-        return Collections.enumeration(Collections.singletonList(getLocale()));
     }
     
     @Override
@@ -396,43 +421,18 @@ public class HttpRequestExToServletAdapter implements HttpServletRequest {
     }
     
     @Override
-    public jakarta.servlet.RequestDispatcher getRequestDispatcher(String path) {
-        return null; // 不支持请求转发
-    }
-    
-    @Override
-    public jakarta.servlet.AsyncContext getAsyncContext() {
-        return null; // 不支持异步
-    }
-    
-    @Override
-    public boolean isAsyncStarted() {
-        return false;
-    }
-    
-    @Override
-    public boolean isAsyncSupported() {
-        return false;
-    }
-    
-    @Override
-    public jakarta.servlet.AsyncContext startAsync() throws IllegalStateException {
-        throw new IllegalStateException("Async not supported");
-    }
-    
-    @Override
-    public jakarta.servlet.AsyncContext startAsync(jakarta.servlet.ServletRequest servletRequest, jakarta.servlet.ServletResponse servletResponse) throws IllegalStateException {
-        throw new IllegalStateException("Async not supported");
+    public String getRequestedSessionId() {
+        return null;
     }
     
     @Override
     public jakarta.servlet.http.HttpSession getSession() {
-        return null; // 不支持 Session
+        return null;
     }
     
     @Override
     public jakarta.servlet.http.HttpSession getSession(boolean create) {
-        return null; // 不支持 Session
+        return null;
     }
     
     @Override
@@ -441,17 +441,17 @@ public class HttpRequestExToServletAdapter implements HttpServletRequest {
     }
     
     @Override
-    public jakarta.servlet.ServletContext getServletContext() {
-        return null; // 不支持 ServletContext
+    public Principal getUserPrincipal() {
+        return null;
     }
     
     @Override
-    public jakarta.servlet.DispatcherType getDispatcherType() {
-        return jakarta.servlet.DispatcherType.REQUEST;
+    public boolean isUserInRole(String role) {
+        return false;
     }
     
     @Override
-    public String getRequestedSessionId() {
+    public String getRemoteUser() {
         return null;
     }
     
@@ -516,11 +516,76 @@ public class HttpRequestExToServletAdapter implements HttpServletRequest {
     }
     
     @Override
+    public java.util.Locale getLocale() {
+        String acceptLanguage = getHeader("Accept-Language");
+        if (acceptLanguage != null && !acceptLanguage.isEmpty()) {
+            String[] parts = acceptLanguage.split(",");
+            if (parts.length > 0) {
+                String localeStr = parts[0].trim().split(";")[0];
+                String[] localeParts = localeStr.split("-");
+                if (localeParts.length == 2) {
+                    return java.util.Locale.forLanguageTag(localeStr);
+                } else if (localeParts.length == 1) {
+                    return java.util.Locale.forLanguageTag(localeParts[0]);
+                }
+            }
+        }
+        return java.util.Locale.getDefault();
+    }
+    
+    @Override
+    public Enumeration<java.util.Locale> getLocales() {
+        return Collections.enumeration(Collections.singletonList(getLocale()));
+    }
+    
+    @Override
+    public jakarta.servlet.RequestDispatcher getRequestDispatcher(String path) {
+        return null;
+    }
+    
+    
+    @Override
+    public jakarta.servlet.ServletContext getServletContext() {
+        return null;
+    }
+    
+    @Override
+    public jakarta.servlet.AsyncContext startAsync() throws IllegalStateException {
+        throw new IllegalStateException("Async not supported");
+    }
+    
+    @Override
+    public jakarta.servlet.AsyncContext startAsync(jakarta.servlet.ServletRequest servletRequest, 
+                                                   jakarta.servlet.ServletResponse servletResponse) throws IllegalStateException {
+        throw new IllegalStateException("Async not supported");
+    }
+    
+    @Override
+    public boolean isAsyncStarted() {
+        return false;
+    }
+    
+    @Override
+    public boolean isAsyncSupported() {
+        return false;
+    }
+    
+    @Override
+    public jakarta.servlet.AsyncContext getAsyncContext() {
+        return null;
+    }
+    
+    @Override
+    public jakarta.servlet.DispatcherType getDispatcherType() {
+        return jakarta.servlet.DispatcherType.REQUEST;
+    }
+    
+    @Override
     public jakarta.servlet.ServletConnection getServletConnection() {
         return new jakarta.servlet.ServletConnection() {
             @Override
             public String getProtocol() {
-                return HttpRequestExToServletAdapter.this.getProtocol();
+                return RequestEntityToServletAdapter.this.getProtocol();
             }
             
             @Override
@@ -535,7 +600,7 @@ public class HttpRequestExToServletAdapter implements HttpServletRequest {
             
             @Override
             public boolean isSecure() {
-                return HttpRequestExToServletAdapter.this.isSecure();
+                return RequestEntityToServletAdapter.this.isSecure();
             }
         };
     }

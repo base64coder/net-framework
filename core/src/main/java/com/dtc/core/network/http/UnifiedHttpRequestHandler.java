@@ -13,7 +13,7 @@ import com.dtc.api.annotations.NotNull;
 import com.dtc.api.annotations.Nullable;
 import com.dtc.core.network.RequestEntity;
 import com.dtc.core.network.ResponseEntity;
-import com.dtc.core.web.adapter.HttpRequestExToServletAdapter;
+import com.dtc.core.web.adapter.RequestEntityToServletAdapter;
 import com.dtc.core.web.adapter.ServletToHttpResponseExAdapter;
 import com.dtc.framework.context.ApplicationContext;
 import com.dtc.framework.web.servlet.DispatcherServlet;
@@ -61,7 +61,7 @@ public class UnifiedHttpRequestHandler {
                 initializeServletDispatcherIfNeeded();
                 
                 // 将 RequestEntity 适配为 HttpServletRequest
-                HttpRequestExToServletAdapter servletRequest = new HttpRequestExToServletAdapter(request);
+                RequestEntityToServletAdapter servletRequest = new RequestEntityToServletAdapter(request);
                 
                 // 创建响应适配器
                 HttpServletResponse servletResponse = createMockHttpServletResponse();

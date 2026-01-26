@@ -4,9 +4,6 @@ import com.dtc.annotations.web.ControllerAdvice;
 import com.dtc.annotations.web.ExceptionHandler;
 import com.dtc.core.network.RequestEntity;
 import com.dtc.core.network.ResponseEntity;
-import com.dtc.core.network.http.HttpRequestEx;
-import com.dtc.core.network.http.HttpResponseEx;
-import com.dtc.core.network.http.HttpResponseExtension;
 import com.dtc.core.web.exception.ApiException;
 import com.dtc.core.web.i18n.I18nMessageHandler;
 import com.dtc.core.web.response.ApiResponseConverter;
@@ -52,60 +49,51 @@ public class GlobalExceptionHandler {
     @Inject
     private com.dtc.core.network.exception.GlobalExceptionHandler coreGlobalExceptionHandler;
     
-    private final HttpResponseExtension httpResponseExtension = new HttpResponseExtension();
-    
     /**
      * 从请求中解析 Locale
      */
     @NotNull
-    private Locale parseLocale(@NotNull HttpRequestEx request) {
+    private Locale parseLocale(@NotNull RequestEntity<?> request) {
         String acceptLanguage = request.getHeader("Accept-Language");
         return I18nMessageHandler.parseLocale(acceptLanguage);
     }
     
     /**
-     * 将 ResponseEntity 转换为 HttpResponseEx
+     * 处理响应实体（应用国际化等转换）
      */
     @NotNull
-    private HttpResponseEx convertToHttpResponse(@NotNull ResponseEntity<?> responseEntity, @NotNull HttpRequestEx request) {
-        ResponseEntity<?> convertedEntity;
+    private ResponseEntity<String> processResponse(@NotNull ResponseEntity<?> responseEntity, @NotNull RequestEntity<?> request) {
+        ResponseEntity<?> processedEntity = responseEntity;
         
+        // 应用 ApiResponseConverter（如果可用）
         if (apiResponseConverter != null) {
             Locale locale = parseLocale(request);
-            convertedEntity = apiResponseConverter.convert(responseEntity, locale);
-        } else {
-            // 使用 HttpResponseExtension 转换
-            Object protocolResponse = httpResponseExtension.toProtocolResponse(responseEntity);
-            // HttpResponseExtension 直接返回 ResponseEntity，不需要转换
-            if (protocolResponse instanceof ResponseEntity) {
-                convertedEntity = (ResponseEntity<?>) protocolResponse;
-            } else {
-                convertedEntity = responseEntity;
-            }
+            processedEntity = apiResponseConverter.convert(responseEntity, locale);
         }
         
-        // 将 ResponseEntity 转换为 HttpResponseEx
-        return HttpResponseEx.builder()
-                .statusCode(convertedEntity.getStatusCode())
-                .statusMessage(convertedEntity.getStatusMessage())
-                .body(convertedEntity.getBody() != null ? convertedEntity.getBody().toString() : null)
-                .contentType(convertedEntity.getContentType())
-                .timestamp(convertedEntity.getTimestamp())
-                .build();
+        // 处理国际化
+        if (i18nHandler != null) {
+            Locale locale = parseLocale(request);
+            processedEntity = i18nHandler.processResponseEntity(processedEntity, locale);
+        }
+        
+        // 确保返回 ResponseEntity<String>
+        @SuppressWarnings("unchecked")
+        ResponseEntity<String> result = (ResponseEntity<String>) processedEntity;
+        return result;
     }
     
     /**
      * 处理 ApiException
      */
     @ExceptionHandler(ApiException.class)
-    public HttpResponseEx handleApiException(ApiException ex, HttpRequestEx request) {
+    public ResponseEntity<String> handleApiException(ApiException ex, RequestEntity<?> request) {
         log.error("Handling ApiException for request: {} {}", request.getMethod(), request.getPath(), ex);
         
         // 使用核心全局异常处理器
         if (coreGlobalExceptionHandler != null) {
-            RequestEntity<?> requestEntity = convertToRequestEntity(request);
-            ResponseEntity<?> responseEntity = coreGlobalExceptionHandler.handleApiException(ex, requestEntity);
-            return convertToHttpResponse(responseEntity, request);
+            ResponseEntity<?> responseEntity = coreGlobalExceptionHandler.handleApiException(ex, request);
+            return processResponse(responseEntity, request);
         } else {
             // 回退到简单处理
             return handleApiExceptionSimple(ex, request);
@@ -116,32 +104,30 @@ public class GlobalExceptionHandler {
      * 简单处理 ApiException（当核心处理器不可用时）
      */
     @NotNull
-    private HttpResponseEx handleApiExceptionSimple(ApiException ex, HttpRequestEx request) {
+    private ResponseEntity<String> handleApiExceptionSimple(ApiException ex, RequestEntity<?> request) {
         try {
-            ResponseEntity.Builder<Object> builder = new ResponseEntity.Builder<Object>()
+            ResponseEntity.Builder<String> builder = new ResponseEntity.Builder<String>()
+                .protocol("HTTP")
                 .statusCode(ex.getHttpStatus())
+                .statusMessage("Error")
                 .businessCode(ex.getBusinessCode().getCode())
                 .message(ex.getBusinessCode().getMessageKey())
-                .contentType("application/json")
-                .protocol("HTTP");
+                .contentType("application/json");
             
             if (ex.getErrorDetails() != null) {
                 builder.errors(ex.getErrorDetails());
             }
             
-            ResponseEntity<Object> responseEntity = builder.build();
-            
-            // 处理国际化
-            if (i18nHandler != null) {
-                Locale locale = parseLocale(request);
-                responseEntity = i18nHandler.processResponseEntity(responseEntity, locale);
-            }
-            
-            return convertToHttpResponse(responseEntity, request);
+            ResponseEntity<String> responseEntity = builder.build();
+            return processResponse(responseEntity, request);
         } catch (Exception e) {
             log.error("Failed to serialize ApiException", e);
-            return new HttpResponseEx.Builder()
+            return new ResponseEntity.Builder<String>()
+                .protocol("HTTP")
                 .statusCode(ex.getHttpStatus())
+                .statusMessage("Error")
+                .businessCode(ex.getBusinessCode().getCode())
+                .message(ex.getBusinessCode().getDefaultMessage())
                 .body("{\"code\":" + ex.getBusinessCode().getCode() + 
                       ",\"msg\":\"" + ex.getBusinessCode().getDefaultMessage() + "\",\"data\":null}")
                 .contentType("application/json")
@@ -153,7 +139,7 @@ public class GlobalExceptionHandler {
      * 处理参数验证异常
      */
     @ExceptionHandler(ConstraintViolationException.class)
-    public HttpResponseEx handleValidation(ConstraintViolationException ex, HttpRequestEx request) {
+    public ResponseEntity<String> handleValidation(ConstraintViolationException ex, RequestEntity<?> request) {
         List<ResponseEntity.ErrorDetail> errorDetails = new ArrayList<>();
         for (ConstraintViolation<?> violation : ex.getConstraintViolations()) {
             String field = violation.getPropertyPath().toString();
@@ -164,97 +150,79 @@ public class GlobalExceptionHandler {
             ));
         }
         
-        ResponseEntity.Builder<Object> builder = new ResponseEntity.Builder<Object>()
+        ResponseEntity<String> responseEntity = new ResponseEntity.Builder<String>()
+            .protocol("HTTP")
             .statusCode(BusinessCode.VALIDATION_ERROR.getCode())
+            .statusMessage("Validation Error")
             .businessCode(BusinessCode.VALIDATION_ERROR.getCode())
             .message(BusinessCode.VALIDATION_ERROR.getMessageKey())
             .errors(errorDetails)
             .contentType("application/json")
-            .protocol("HTTP");
+            .build();
         
-        ResponseEntity<Object> responseEntity = builder.build();
-        
-        // 处理国际化
-        if (i18nHandler != null) {
-            Locale locale = parseLocale(request);
-            responseEntity = i18nHandler.processResponseEntity(responseEntity, locale);
-        }
-        
-        return convertToHttpResponse(responseEntity, request);
+        return processResponse(responseEntity, request);
     }
     
     /**
      * 处理非法参数异常
      */
     @ExceptionHandler(IllegalArgumentException.class)
-    public HttpResponseEx handleIllegalArgument(IllegalArgumentException ex, HttpRequestEx request) {
+    public ResponseEntity<String> handleIllegalArgument(IllegalArgumentException ex, RequestEntity<?> request) {
         log.warn("Illegal argument for request: {} {} - {}", 
             request.getMethod(), request.getPath(), ex.getMessage(), ex);
         
-        ResponseEntity.Builder<Object> builder = new ResponseEntity.Builder<Object>()
+        ResponseEntity<String> responseEntity = new ResponseEntity.Builder<String>()
+            .protocol("HTTP")
             .statusCode(BusinessCode.INVALID_PARAMETER.getCode())
+            .statusMessage("Invalid Parameter")
             .businessCode(BusinessCode.INVALID_PARAMETER.getCode())
             .message(ex.getMessage() != null ? ex.getMessage() : BusinessCode.INVALID_PARAMETER.getMessageKey())
             .contentType("application/json")
-            .protocol("HTTP");
+            .build();
         
-        ResponseEntity<Object> responseEntity = builder.build();
-        
-        // 处理国际化
-        if (i18nHandler != null) {
-            Locale locale = parseLocale(request);
-            responseEntity = i18nHandler.processResponseEntity(responseEntity, locale);
-        }
-        
-        return convertToHttpResponse(responseEntity, request);
+        return processResponse(responseEntity, request);
     }
     
     /**
      * 处理资源未找到异常
      */
     @ExceptionHandler(NotFoundException.class)
-    public HttpResponseEx handleNotFound(NotFoundException ex, HttpRequestEx request) {
+    public ResponseEntity<String> handleNotFound(NotFoundException ex, RequestEntity<?> request) {
         log.warn("Resource not found for request: {} {} - {}", 
             request.getMethod(), request.getPath(), ex.getMessage());
         
-        ResponseEntity.Builder<Object> builder = new ResponseEntity.Builder<Object>()
+        ResponseEntity<String> responseEntity = new ResponseEntity.Builder<String>()
+            .protocol("HTTP")
             .statusCode(BusinessCode.NOT_FOUND.getCode())
+            .statusMessage("Not Found")
             .businessCode(BusinessCode.NOT_FOUND.getCode())
             .message(ex.getMessage() != null ? ex.getMessage() : BusinessCode.NOT_FOUND.getMessageKey())
             .contentType("application/json")
-            .protocol("HTTP");
+            .build();
         
-        ResponseEntity<Object> responseEntity = builder.build();
-        
-        // 处理国际化
-        if (i18nHandler != null) {
-            Locale locale = parseLocale(request);
-            responseEntity = i18nHandler.processResponseEntity(responseEntity, locale);
-        }
-        
-        return convertToHttpResponse(responseEntity, request);
+        return processResponse(responseEntity, request);
     }
     
     /**
      * 处理所有其他异常
      */
     @ExceptionHandler(Exception.class)
-    public HttpResponseEx handleGeneric(Exception ex, HttpRequestEx request) {
+    public ResponseEntity<String> handleGeneric(Exception ex, RequestEntity<?> request) {
         log.error("Unhandled exception for request: {} {}", request.getMethod(), request.getPath(), ex);
         
         // 使用核心全局异常处理器
         if (coreGlobalExceptionHandler != null) {
-            RequestEntity<?> requestEntity = convertToRequestEntity(request);
-            ResponseEntity<?> responseEntity = coreGlobalExceptionHandler.handleGeneric(ex, requestEntity);
-            return convertToHttpResponse(responseEntity, request);
+            ResponseEntity<?> responseEntity = coreGlobalExceptionHandler.handleGeneric(ex, request);
+            return processResponse(responseEntity, request);
         } else {
             // 回退到简单处理
-            ResponseEntity.Builder<Object> builder = new ResponseEntity.Builder<Object>()
+            ResponseEntity.Builder<String> builder = new ResponseEntity.Builder<String>()
+                .protocol("HTTP")
                 .statusCode(BusinessCode.INTERNAL_ERROR.getCode())
+                .statusMessage("Internal Server Error")
                 .businessCode(BusinessCode.INTERNAL_ERROR.getCode())
                 .message(BusinessCode.INTERNAL_ERROR.getMessageKey())
-                .contentType("application/json")
-                .protocol("HTTP");
+                .contentType("application/json");
             
             // 开发环境可以包含异常信息
             if (isDevelopmentMode()) {
@@ -263,35 +231,17 @@ public class GlobalExceptionHandler {
                 debugInfo.put("detail", ex.getMessage());
                 debugInfo.put("path", request.getPath());
                 debugInfo.put("timestamp", System.currentTimeMillis());
-                builder.body(debugInfo);
+                try {
+                    ObjectMapper mapper = new ObjectMapper();
+                    builder.body(mapper.writeValueAsString(debugInfo));
+                } catch (Exception e) {
+                    builder.body("{\"error\":\"Internal Server Error\"}");
+                }
             }
             
-            ResponseEntity<Object> responseEntity = builder.build();
-            
-            // 处理国际化
-            if (i18nHandler != null) {
-                Locale locale = parseLocale(request);
-                responseEntity = i18nHandler.processResponseEntity(responseEntity, locale);
-            }
-            
-            return convertToHttpResponse(responseEntity, request);
+            ResponseEntity<String> responseEntity = builder.build();
+            return processResponse(responseEntity, request);
         }
-    }
-    
-    /**
-     * 将 HttpRequestEx 转换为 RequestEntity
-     */
-    @NotNull
-    private RequestEntity<?> convertToRequestEntity(@NotNull HttpRequestEx request) {
-        return new RequestEntity.Builder<>()
-            .protocol("HTTP")
-            .path(request.getPath())
-            .headers(request.getHeaders())
-            .body(request.getBody())
-            .contentType(request.getContentType())
-            .clientId(request.getClientId())
-            .timestamp(request.getTimestamp())
-            .build();
     }
     
     private boolean isDevelopmentMode() {

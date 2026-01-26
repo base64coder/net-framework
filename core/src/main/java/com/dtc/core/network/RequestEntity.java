@@ -202,6 +202,72 @@ public class RequestEntity<T> implements Serializable {
         return bodyStr != null ? bodyStr.getBytes() : null;
     }
     
+    // ========== HTTP 协议便捷方法 ==========
+    
+    /**
+     * 获取 HTTP 请求方法（GET, POST, PUT, DELETE 等）
+     * 仅当协议为 HTTP 时有效
+     * 
+     * @return HTTP 方法，默认为 "GET"
+     */
+    @NotNull
+    public String getMethod() {
+        if (!"HTTP".equals(protocol)) {
+            return "GET"; // 非 HTTP 协议返回默认值
+        }
+        Object method = protocolAttributes.get("method");
+        return method != null ? method.toString() : "GET";
+    }
+    
+    /**
+     * 获取 HTTP 完整 URI（包含查询参数）
+     * 仅当协议为 HTTP 时有效
+     * 
+     * @return URI，如果没有则返回 path
+     */
+    @NotNull
+    public String getUri() {
+        if (!"HTTP".equals(protocol)) {
+            return path;
+        }
+        Object uri = protocolAttributes.get("uri");
+        return uri != null ? uri.toString() : path;
+    }
+    
+    /**
+     * 获取 HTTP 查询参数
+     * 仅当协议为 HTTP 时有效
+     * 
+     * @return 查询参数 Map，如果没有则返回空 Map
+     */
+    @NotNull
+    @SuppressWarnings("unchecked")
+    public Map<String, String> getQueryParams() {
+        if (!"HTTP".equals(protocol)) {
+            return new HashMap<>();
+        }
+        Object queryParams = protocolAttributes.get("queryParameters");
+        if (queryParams instanceof Map) {
+            try {
+                return (Map<String, String>) queryParams;
+            } catch (ClassCastException e) {
+                // 如果类型不匹配，返回空 Map
+                return new HashMap<>();
+            }
+        }
+        return new HashMap<>();
+    }
+    
+    /**
+     * 获取 HTTP 查询参数（别名方法）
+     * 
+     * @return 查询参数 Map
+     */
+    @NotNull
+    public Map<String, String> getQueryParameters() {
+        return getQueryParams();
+    }
+    
     // ========== 静态工厂方法 ==========
     
     /**

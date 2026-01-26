@@ -28,7 +28,6 @@ public class HttpResponseExtension implements ProtocolResponseExtension {
     @Override
     @NotNull
     public <T> ResponseEntity<T> fromProtocolResponse(@NotNull Object protocolResponse) {
-        // HttpResponseEx 已废弃，不再支持从废弃类型转换
         // 如果传入的是 ResponseEntity，直接返回
         if (protocolResponse instanceof ResponseEntity) {
             @SuppressWarnings("unchecked")
@@ -37,7 +36,7 @@ public class HttpResponseExtension implements ProtocolResponseExtension {
         }
         throw new IllegalArgumentException("Unsupported protocol response type: " + 
             (protocolResponse != null ? protocolResponse.getClass().getName() : "null") + 
-            ". Use ResponseEntity instead of HttpResponseEx.");
+            ". Expected ResponseEntity.");
     }
     
     @Override
@@ -48,8 +47,7 @@ public class HttpResponseExtension implements ProtocolResponseExtension {
                 responseEntity.getProtocol());
         }
         
-        // HttpResponseEx 已废弃，直接返回 ResponseEntity
-        // 调用者应该直接使用 ResponseEntity
+        // 直接返回 ResponseEntity
         return responseEntity;
     }
     

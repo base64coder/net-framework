@@ -19,10 +19,10 @@ import com.dtc.core.network.RequestEntity;
  * RequestEntity到Servlet适配器测试
  */
 @DisplayName("RequestEntity到Servlet适配器测试")
-public class HttpRequestExToServletAdapterTest {
+public class RequestEntityToServletAdapterTest {
 
     private RequestEntity<?> requestEntity;
-    private HttpRequestExToServletAdapter adapter;
+    private RequestEntityToServletAdapter adapter;
 
     @BeforeEach
     void setUp() {
@@ -39,7 +39,7 @@ public class HttpRequestExToServletAdapterTest {
                 .timestamp(System.currentTimeMillis())
                 .protocolAttributes(protocolAttributes)
                 .build();
-        adapter = new HttpRequestExToServletAdapter(requestEntity);
+        adapter = new RequestEntityToServletAdapter(requestEntity);
     }
 
     @Test
@@ -73,7 +73,7 @@ public class HttpRequestExToServletAdapterTest {
                 .timestamp(System.currentTimeMillis())
                 .protocolAttributes(protocolAttributes)
                 .build();
-        HttpRequestExToServletAdapter adapter = new HttpRequestExToServletAdapter(request);
+        RequestEntityToServletAdapter adapter = new RequestEntityToServletAdapter(request);
         
         String queryString = adapter.getQueryString();
         assertNotNull(queryString);
@@ -99,7 +99,7 @@ public class HttpRequestExToServletAdapterTest {
                 .timestamp(System.currentTimeMillis())
                 .protocolAttributes(protocolAttributes)
                 .build();
-        HttpRequestExToServletAdapter adapter = new HttpRequestExToServletAdapter(request);
+        RequestEntityToServletAdapter adapter = new RequestEntityToServletAdapter(request);
         
         assertEquals("test", adapter.getParameter("name"));
         assertNull(adapter.getParameter("nonexistent"));
@@ -123,7 +123,7 @@ public class HttpRequestExToServletAdapterTest {
                 .timestamp(System.currentTimeMillis())
                 .protocolAttributes(protocolAttributes)
                 .build();
-        HttpRequestExToServletAdapter adapter = new HttpRequestExToServletAdapter(request);
+        RequestEntityToServletAdapter adapter = new RequestEntityToServletAdapter(request);
         
         String[] values = adapter.getParameterValues("key");
         assertNotNull(values);
@@ -150,7 +150,7 @@ public class HttpRequestExToServletAdapterTest {
                 .timestamp(System.currentTimeMillis())
                 .protocolAttributes(protocolAttributes)
                 .build();
-        HttpRequestExToServletAdapter adapter = new HttpRequestExToServletAdapter(request);
+        RequestEntityToServletAdapter adapter = new RequestEntityToServletAdapter(request);
         
         Enumeration<String> names = adapter.getParameterNames();
         assertNotNull(names);
@@ -193,7 +193,7 @@ public class HttpRequestExToServletAdapterTest {
                 .timestamp(System.currentTimeMillis())
                 .protocolAttributes(protocolAttributes)
                 .build();
-        HttpRequestExToServletAdapter adapter = new HttpRequestExToServletAdapter(request);
+        RequestEntityToServletAdapter adapter = new RequestEntityToServletAdapter(request);
         
         assertEquals("application/json", adapter.getHeader("Content-Type"));
         assertNull(adapter.getHeader("Nonexistent"));
@@ -218,7 +218,7 @@ public class HttpRequestExToServletAdapterTest {
                 .timestamp(System.currentTimeMillis())
                 .protocolAttributes(protocolAttributes)
                 .build();
-        HttpRequestExToServletAdapter adapter = new HttpRequestExToServletAdapter(request);
+        RequestEntityToServletAdapter adapter = new RequestEntityToServletAdapter(request);
         
         Enumeration<String> headerNames = adapter.getHeaderNames();
         assertNotNull(headerNames);
