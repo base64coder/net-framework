@@ -5,7 +5,6 @@ import com.dtc.core.cluster.registry.ServiceDiscovery;
 import com.dtc.core.cluster.registry.ServiceInstance;
 import com.dtc.core.persistence.transaction.distributed.RpcCallContext;
 import com.dtc.core.persistence.transaction.distributed.TransactionContext;
-import com.dtc.framework.beans.factory.BeanPostProcessor;
 import com.dtc.net.cluster.loadbalance.LoadBalancer;
 import com.dtc.net.cluster.rpc.context.RpcContext;
 import com.dtc.net.cluster.rpc.proto.RpcRequest;
@@ -31,10 +30,12 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 处理 @RpcReference 注解，注入动态代理
+ * 处理 @RpcReference 注解，注入动态代理。
+ * <p>自研 {@code BeanPostProcessor} 已移除；由 Guice {@link com.google.inject.spi.InjectionListener} 在对象注入完成后调用
+ * {@link #injectRpcReferences(Object)}。</p>
  */
 @Singleton
-public class RpcReferenceBeanPostProcessor implements BeanPostProcessor {
+public class RpcReferenceBeanPostProcessor {
     
     private static final Logger log = LoggerFactory.getLogger(RpcReferenceBeanPostProcessor.class);
     
@@ -54,8 +55,10 @@ public class RpcReferenceBeanPostProcessor implements BeanPostProcessor {
         this.loadBalancerProvider = loadBalancerProvider;
     }
 
-    @Override
-    public Object postProcessBeforeInitialization(Object bean, String beanName) {
+    /**
+     * 扫描 {@link RpcReference} 字段并注入 RPC 代理（等价于原 postProcessBeforeInitialization）。
+     */
+    public void injectRpcReferences(Object bean) {
         Class<?> clazz = bean.getClass();
         while (clazz != Object.class) {
             for (Field field : clazz.getDeclaredFields()) {
@@ -72,12 +75,6 @@ public class RpcReferenceBeanPostProcessor implements BeanPostProcessor {
             }
             clazz = clazz.getSuperclass();
         }
-        return bean;
-    }
-
-    @Override
-    public Object postProcessAfterInitialization(Object bean, String beanName) {
-        return bean;
     }
     
     private Object createProxy(Class<?> interfaceClass, RpcReference reference) {

@@ -1,6 +1,6 @@
 package com.dtc.framework.web.servlet.mvc.method.annotation;
 
-import com.dtc.framework.beans.factory.bytecode.ReflectionUtils;
+import com.dtc.framework.web.support.WebInvokeSupport;
 import com.dtc.framework.web.bind.annotation.ResponseBody;
 import com.dtc.framework.web.bind.annotation.RestController;
 import com.dtc.framework.web.servlet.HandlerAdapter;
@@ -53,7 +53,7 @@ public class RequestMappingHandlerAdapter implements HandlerAdapter {
         
         Object result;
         try {
-            result = ReflectionUtils.invokeMethod(hm.getBean(), method, args);
+            result = WebInvokeSupport.invokeMethod(hm.getBean(), method, args);
         } catch (Throwable e) {
             if (e instanceof Exception) {
                 throw (Exception) e;

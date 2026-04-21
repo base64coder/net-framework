@@ -55,18 +55,18 @@ DSL 表达式引擎
 ### 2. 工作流程
 
 ```
-1. 开发阶段
-   @Value("#{user.name}")
-   private String userName;
+1. 开发阶段（仅写声明式 DSL，不写解析/反射逻辑）
+   @Value("#{If(Compare.ge(age, 18), 'adult', 'minor')}")
+   private String userCategory;
 
 2. 编译期
-   ├── ANTLR 解析表达式 → ParseTree
-   ├── 验证器验证 → ValidationResult
-   ├── 代码生成器生成 → Java 源代码
-   └── 编译生成的类 → UserService_userName$DslExpression.class
+   ├── ANTLR 解析表达式 → ParseTree（仅函数调用树）
+   ├── 验证器验证 → ValidationResult（变量/类型/函数/恒假）
+   ├── 代码生成器生成 → Java 源代码（调用 BuiltinFunctions）
+   └── 编译生成的类 → BusinessService_userCategory$DslExpression.class
 
 3. 运行期
-   └── 直接调用生成的类 → 零解析成本
+   └── 直接调用生成的类 → 零解析成本、无反射
 ```
 
 ---
@@ -117,44 +117,53 @@ null              // 空值
 #### 1.1 变量验证
 
 ```java
-// ✅ 通过：变量存在
-#{user.name}
+// ✅ 通过：变量存在（变量引用仅支持简单标识符或 Bean 引用）
+#{user}
+#{@userService}
+
+// ✅ 通过：函数参数中引用的变量在上下文中存在
+#{And(Exists(user), Compare.ge(age, 18))}
 
 // ❌ 失败：变量不存在
-#{unknown.name}
-// 编译错误: Variable 'unknown' not found
+#{UnknownVar}
+// 编译错误: Variable 'UnknownVar' not found
 ```
 
 #### 1.2 类型验证
 
 ```java
-// ✅ 通过：类型匹配
-@Value("#{GetProperty(user, 'age')}")  // 需要添加 GetProperty 函数
-private Integer age;
+// ✅ 通过：类型匹配（函数返回值与注入类型一致）
+@Value("#{If(Compare.ge(age, 18), 'adult', 'minor')}")
+private String userCategory;
+
+// ✅ 通过：配置属性通过 GetProperty(key) 获取
+@Value("#{GetProperty('app.port', '8080')}")
+private String port;
 
 // ❌ 失败：类型不匹配
-@Value("#{GetProperty(user, 'name')}")  // 需要添加 GetProperty 函数
-private Integer age;
-// 编译错误: Type mismatch: expected Integer, got String
+@Value("#{Compare.ge(age, 18)}")  // 返回 Boolean
+private Integer value;
+// 编译错误: Type mismatch: expected Integer, got Boolean
 ```
 
 #### 1.3 函数验证
 
 ```java
 // ✅ 通过：函数已注册
-#{max(a, b)}
+#{Compare.ge(a, b)}
+#{And(Exists(user), true)}
 
 // ❌ 失败：函数未注册
-#{unknownFunc(a, b)}
-// 编译错误: Function 'unknownFunc' not registered
+#{UnknownFunc(a, b)}
+// 编译错误: Function 'UnknownFunc' not registered
 ```
 
 #### 1.4 永远为 false 的条件检测
 
 ```java
-// ❌ 检测到永远为 false 的条件
-#{1 > 2 && user.name}
-// 编译警告: Condition '1 > 2' is always false
+// ❌ 检测到永远为 false 的条件（需通过函数调用表达）
+#{And(Compare.gt(1, 2), Exists(user))}
+// 编译警告: Condition 'Compare.gt(1, 2)' is always false
 ```
 
 ---
@@ -163,11 +172,13 @@ private Integer age;
 
 ### 1. 生成的代码示例
 
+DSL **仅支持函数调用**，禁止属性访问（`user.name`）和方法调用。以下示例为合法函数式表达式。
+
 #### 输入
 
 ```java
-@Value("#{user.name}")
-private String userName;
+@Value("#{If(Compare.ge(age, 18), 'adult', 'minor')}")
+private String userCategory;
 ```
 
 #### 生成的代码
@@ -178,9 +189,9 @@ package com.example;
 import com.dtc.framework.expression.dsl.DslExpression;
 import com.dtc.framework.beans.core.expression.EvaluationContext;
 
-public class UserService_userName$DslExpression implements DslExpression {
+public class BusinessService_userCategory$DslExpression implements DslExpression {
 
-    private static final String EXPRESSION_STRING = "#{user.name}";
+    private static final String EXPRESSION_STRING = "#{If(Compare.ge(age, 18), 'adult', 'minor')}";
 
     @Override
     public String getExpressionString() {
@@ -192,12 +203,15 @@ public class UserService_userName$DslExpression implements DslExpression {
         if (context == null) {
             throw new IllegalArgumentException("EvaluationContext cannot be null");
         }
-        // 编译期生成的代码（零解析成本）
-        Object user = getVariable("user", context);
-        return getProperty(user, "name");
+        // 编译期生成的代码（零解析成本，仅调用已注册函数）
+        return com.dtc.framework.expression.dsl.functions.BuiltinFunctions.IF.apply(context,
+            new Object[] {
+                com.dtc.framework.expression.dsl.functions.BuiltinFunctions.Compare.GE.apply(context, new Object[]{ getVariable("age", context), 18 }),
+                "adult",
+                "minor"
+            });
     }
 
-    // 辅助方法...
     private Object getVariable(String name, EvaluationContext context) {
         Object value = context.lookupVariable(name);
         if (value == null) {
@@ -205,19 +219,14 @@ public class UserService_userName$DslExpression implements DslExpression {
         }
         return value;
     }
-
-    private Object getProperty(Object obj, String propertyName) {
-        // 使用反射访问属性（可以进一步优化为直接字段访问）
-        // ...
-    }
 }
 ```
 
 ### 2. 性能优势
 
-- **零解析成本**: 表达式在编译期已解析，运行时直接执行 Java 代码
+- **零解析成本**: 表达式在编译期已解析，运行时直接执行生成的 Java 代码（调用 `BuiltinFunctions` 等）
 - **JIT 友好**: 生成的代码是标准 Java 代码，JIT 可以完全优化
-- **AOT 友好**: 无反射调用（可以进一步优化），Native Image 完全支持
+- **AOT 友好**: 仅调用已注册函数，无运行时解析与反射，Native Image 完全支持
 
 ---
 
@@ -298,20 +307,22 @@ public class MyService {
 
 ### 2. 复杂表达式
 
+所有操作必须通过**函数调用**完成，禁止 `user.age`、`user.getName()` 等属性/方法访问。
+
 ```java
 @Component
 public class BusinessService {
 
-    // 条件表达式
-    @Value("#{If(Compare.ge(user.age, 18), 'adult', 'minor')}")
+    // 条件表达式（变量 age 由上下文提供）
+    @Value("#{If(Compare.ge(age, 18), 'adult', 'minor')}")
     private String userCategory;
 
-    // 函数调用
-    @Value("#{Max(user.score, 100)}")
+    // 函数调用（变量 score 由上下文提供）
+    @Value("#{Max(score, 100)}")
     private int maxScore;
 
-    // 组合表达式
-    @Value("#{And(user.active, user.verified)}")
+    // 组合表达式（Exists/And 等均为已注册函数）
+    @Value("#{And(Exists(user), Compare.ge(age, 18))}")
     private boolean canAccess;
 }
 ```
@@ -322,12 +333,16 @@ public class BusinessService {
 @Component
 public class ConfigService {
 
-    // 配置属性 + 默认值
+    // 配置属性 + 默认值（${...} 为占位符，非 DSL）
     @Value("${app.port:8080}")
     private int port;
 
-    // 配置属性 + DSL 表达式
-    @Value("#{If(Compare.eq(${app.env}, 'prod'), 'production', 'development')}")
+    // DSL 中通过 GetProperty 获取配置（key 为字符串字面量）
+    @Value("#{GetProperty('app.env', 'dev')}")
+    private String envKey;
+
+    // 条件表达式：变量 env 需由上下文或占位符注入
+    @Value("#{If(Compare.eq(env, 'prod'), 'production', 'development')}")
     private String environment;
 }
 ```
@@ -433,6 +448,79 @@ public class ConfigService {
 
 ---
 
-**文档版本**: 1.0  
-**最后更新**: 2025-12-18  
+## 📐 采用 DSL 方式的设计与最佳实践
+
+本节在「DSL 方式」下统一说明：何谓 DSL 方式、与编译期/AOT 的对应关系，以及本引擎应遵循的最佳实践（与 [编译期 Bean 生成](COMPILE_TIME_BEAN_GENERATION.md) 等编译期方案同源）。
+
+### 1. 何谓「DSL 方式」
+
+在本引擎中，**DSL 方式**指：
+
+- **声明式**：开发者只写 `@Value("#{...}")` 和表达式文本，不写解析、反射或运行时求值逻辑；行为由引擎在编译期和运行时按约定完成。
+- **仅函数调用**：表达式顶层及参数只能是字面量、变量引用、或**已注册函数调用**；禁止属性链、方法调用、自由运算符，从而形成封闭、可枚举的「表达式面」。
+- **编译期闭环**：解析、验证、代码生成均在编译期完成；运行时仅加载生成类并调用其 `evaluate(context)`，无字符串解析、无反射、无动态脚本。
+- **可观测**：生成类名、包与源码可读可调，便于 IDE 与 AOT/Native Image 友好。
+
+与 Spring SpEL 等「运行时解析字符串」的方式相对：本 DSL 是**编译期定型的领域表达式子语言**，而非通用脚本。
+
+### 2. 最佳实践总览
+
+| 实践 | 说明 | 在本 DSL 中的体现 |
+|------|------|-------------------|
+| **仅处理显式标注** | 只处理显式参与 DSL 的入口，避免隐式、全局解析 | 只处理带 `@Value("#{...}")` 的字段/参数；`${...}` 占位符不进入 DSL 解析 |
+| **封闭语法面** | 语法与能力可枚举，便于验证与安全 | 顶层仅 `functionCall`；参数仅 literal / variableReference / functionCall；禁止属性、方法、运算符 |
+| **函数白名单** | 可用能力由「已注册函数」决定，无任意调用 | 仅可使用 `BuiltinFunctions` 中注册的函数（如 Compare.ge、If、And、GetProperty）；未注册即编译错误 |
+| **变量与类型在编译期可验证** | 变量存在性、类型、返回值与注入点一致在编译期检查 | ValidationContext 提供变量/类型信息；验证器检查变量存在、函数签名、返回值与字段类型匹配、恒假条件 |
+| **生成代码可读可调** | 生成 Java 源码与类名稳定，便于调试与 AOT | 生成类实现 `DslExpression`，名如 `Xxx_fieldName$DslExpression`；evaluate 内为对 `BuiltinFunctions.xxx.apply(context, args)` 的直接调用 |
+| **命名与发现约定** | 生成类命名、包与调用方式固定，便于工具与运行时加载 | 后缀 `$DslExpression`；与宿主类同包；运行时通过类名加载生成类并调用 `evaluate(context)` |
+| **零反射** | 运行时不依赖反射解析或调用 | 不解析字符串；不反射调用方法；仅调用已生成的静态路径（BuiltinFunctions）与生成类的接口方法 |
+| **支持增量/多 Round** | 编译期处理可增量、不重复生成 | 处理器只处理当前 Round 的 `@Value("#{...}")`；使用 `Filer` 按规范生成，避免重复生成同一类 |
+| **与 IoC 边界清晰** | DSL 只负责「表达式求值」，不替代 IoC 职责 | 求值结果由 `DslValueAnnotationProcessor` 注入字段；上下文（变量、Bean、配置）由 IoC/Environment 提供 |
+
+### 3. 与编译期 Bean 生成的对照
+
+两者同属「声明式 + 编译期生成」路线，可对照理解：
+
+| 维度 | 编译期 Bean 工厂（见 COMPILE_TIME_BEAN_GENERATION.md） | 本 DSL 表达式引擎 |
+|------|--------------------------------------------------------|-------------------|
+| **声明入口** | `@Singleton` / `@Inject` 构造器 | `@Value("#{...}")` |
+| **生成物** | `Xxx__Factory`（实现 `GeneratedBeanFactory<T>`） | `Xxx_fieldName$DslExpression`（实现 `DslExpression`） |
+| **运行时使用** | 容器调用 `factory.create(deps)` 创建 Bean | BeanPostProcessor 调用 `expr.evaluate(context)` 得到值并注入 |
+| **能力边界** | 构造器参数类型、依赖顺序 | 函数白名单、变量/类型在验证上下文中可解析 |
+| **零反射** | 实例化通过生成代码 `new Xxx(dep1, dep2)` | 求值通过生成代码调用 `BuiltinFunctions.xxx.apply(...)` |
+
+扩展 DSL 功能（如新增函数、集合索引）时，应保持：**仅扩大函数与参数形式的白名单，不开放任意表达式或反射**，以维持「DSL 方式」与上述最佳实践。
+
+### 4. 设计决策速查
+
+- **为何禁止属性访问（user.name）？** 属性链需在运行时解析类型与成员，易引入反射与不可枚举的面；用函数（如后续可选的 `GetProperty(obj, 'name')`）可在编译期确定调用目标与类型。
+- **为何禁止方法调用（user.getName()）？** 同上；方法白名单难以与 Java 类型系统在编译期完全对齐，且易扩大攻击面。
+- **为何使用 ANTLR？** 语法清晰、错误位置准确、便于扩展规则（如新函数形式）；与手写解析器相比更易维护。
+- **为何生成 Java 源码而非字节码？** 可读可调、与 JDK 版本解耦、便于审查；性能由 JIT 保证，与手写调用等价。
+
+---
+
+## 📐 实现与设计对照
+
+以下为当前代码与本文档设计的一致性检查，便于后续维护与扩展。
+
+| 设计项 | 文档约定 | 实现位置 | 状态 |
+|--------|----------|----------|------|
+| **语法仅函数调用** | 禁止属性访问、方法调用、直接运算符；expression → functionCall | `DslExpression.g4`：`expression : functionCall EOF`，argument 仅 literal / variableReference / functionCall | ✅ 一致 |
+| **变量引用** | 支持 `#{user}`、`#{@beanName}` | grammar：`variableReference : IDENTIFIER \| '@' IDENTIFIER`；CodeGenerationVisitor 生成 getVariable / getBean | ✅ 一致 |
+| **编译期处理器** | 扫描 @Value(#{...})，验证并生成类 | `DslExpressionProcessor`：只处理 `#{...}`，调用 AntlrExpressionValidator + JavaCodeGenerator | ✅ 一致 |
+| **验证器** | 变量、类型、函数、恒假条件 | `AntlrExpressionValidator`、`ValidationVisitor`、`ValidationContextBuilder`；函数信息来自 BuiltinFunctions 注册 | ✅ 已实现 |
+| **代码生成** | 生成实现 DslExpression 的类，evaluate 内调用函数 | `JavaCodeGenerator` + `CodeGenerationVisitor`：生成 BuiltinFunctions.xxx.apply(context, args) | ✅ 一致 |
+| **内置函数** | And、Or、Compare.ge/gt/eq、If、Max、Exists、NotEmpty、GetProperty 等 | `BuiltinFunctions.java`：Compare.GE/GT/EQ/NE、If、And、Or、Exists、NotEmpty、GetProperty(config)、Max 等 | ✅ 已实现 |
+| **GetProperty 语义** | 文档中为「配置键」取值 | BuiltinFunctions.GET_PROPERTY：GetProperty(key) / GetProperty(key, default)，从 EvaluationContext 解析配置 | ✅ 一致（非对象属性） |
+| **生成类命名** | 与 Bean/字段关联的表达式类 | 处理器生成 `Xxx_fieldName$DslExpression`，后缀 `$DslExpression` | ✅ 一致 |
+| **IoC 集成** | Bean 初始化前处理 @Value，加载生成类并注入 | `DslValueAnnotationProcessor`（BeanPostProcessor）在 net-expression 模块 | ✅ 已实现 |
+| **后续优化** | 直接字段访问、常量折叠、自定义函数 | 当前未实现；文档「后续优化」已列 | ⚠️ 待做 |
+
+**结论**：实现与「仅函数调用、编译期验证与代码生成」的设计一致；文档中的示例已统一为合法函数式写法，与 grammar 及 BuiltinFunctions 对齐。
+
+---
+
+**文档版本**: 1.2  
+**最后更新**: 2025-12-18（新增「采用 DSL 方式的设计与最佳实践」、工作流程示例与编译期 Bean 对照）  
 **维护者**: 框架开发团队

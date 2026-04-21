@@ -1,7 +1,7 @@
 package com.dtc.framework.persistent.transaction.interceptor;
 
-import com.dtc.framework.aop.MethodInterceptor;
-import com.dtc.framework.aop.MethodInvocation;
+import org.aopalliance.intercept.MethodInterceptor;
+import org.aopalliance.intercept.MethodInvocation;
 import com.dtc.framework.persistent.transaction.*;
 import com.dtc.framework.persistent.transaction.annotation.Transactional;
 import com.dtc.framework.persistent.transaction.support.DefaultTransactionDefinition;

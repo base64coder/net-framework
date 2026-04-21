@@ -56,38 +56,12 @@
             </dependency>
             <dependency>
                 <groupId>com.dtc</groupId>
-                <artifactId>net-aop</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            
-            <dependency>
-                <groupId>com.dtc</groupId>
                 <artifactId>net-api</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.dtc</groupId>
                 <artifactId>core</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.dtc</groupId>
-                <artifactId>net-beans</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.dtc</groupId>
-                <artifactId>net-context</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.dtc</groupId>
-                <artifactId>net-core</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.dtc</groupId>
-                <artifactId>net-expression</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -230,11 +204,11 @@
             </dependency>
 
             <!-- Google Guice -->
-<!--            <dependency>-->
-<!--                <groupId>com.google.inject</groupId>-->
-<!--                <artifactId>guice</artifactId>-->
-<!--                <version>${guice.version}</version>-->
-<!--            </dependency>-->
+            <dependency>
+                <groupId>com.google.inject</groupId>
+                <artifactId>guice</artifactId>
+                <version>${guice.version}</version>
+            </dependency>
 
             <!-- AOP Alliance -->
             <dependency>

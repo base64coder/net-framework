@@ -1,6 +1,6 @@
 package com.dtc.framework.web.bind.annotation;
 
-import com.dtc.framework.beans.annotation.Component;
+import com.dtc.annotations.ioc.Component;
 import java.lang.annotation.*;
 
 @Target(ElementType.TYPE)

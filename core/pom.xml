@@ -28,28 +28,13 @@
             <artifactId>net-annotations</artifactId>
             <version>${project.version}</version>
         </dependency>
-
-        <!-- Net-Framework 依赖 -->
-        <dependency>
-            <groupId>com.dtc</groupId>
-            <artifactId>net-beans</artifactId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>com.dtc</groupId>
-            <artifactId>net-context</artifactId>
-            <version>${project.version}</version>
-        </dependency>
         <dependency>
             <groupId>com.dtc</groupId>
             <artifactId>net-web</artifactId>
             <version>${project.version}</version>
         </dependency>
-        <dependency>
-            <groupId>com.dtc</groupId>
-            <artifactId>net-aop</artifactId>
-            <version>${project.version}</version>
-        </dependency>
+
+        <!-- net-beans / net-context / net-aop 已移除，迁移 Guice -->
         <!-- AOP Alliance API - 使用反射加载，避免直接依赖 -->
         <!-- 如果需要，可以手动安装到本地仓库：mvn install:install-file -Dfile=aopalliance-1.0.jar -DgroupId=org.aopalliance -DartifactId=aopalliance -Dversion=1.0 -Dpackaging=jar -->
 
@@ -103,14 +88,10 @@
             <artifactId>logback-classic</artifactId>
         </dependency>
 
-        <!-- Google Guice 已替换为自研框架 -->
-        <!--
         <dependency>
             <groupId>com.google.inject</groupId>
             <artifactId>guice</artifactId>
-            <version>5.1.0</version>
         </dependency>
-        -->
         
         <!-- JDBC支持 -->
         <dependency>

@@ -5,9 +5,10 @@ import com.dtc.api.annotations.Nullable;
 import com.dtc.core.network.RequestEntity;
 import com.dtc.core.network.ResponseEntity;
 import com.dtc.core.web.i18n.I18nMessageHandler;
-import com.dtc.framework.aop.MethodInterceptor;
-import com.dtc.framework.aop.MethodInvocation;
 import jakarta.inject.Inject;
+
+import org.aopalliance.intercept.MethodInterceptor;
+import org.aopalliance.intercept.MethodInvocation;
 import jakarta.inject.Singleton;
 
 import java.util.Locale;

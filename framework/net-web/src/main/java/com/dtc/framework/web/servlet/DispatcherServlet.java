@@ -1,58 +1,43 @@
 package com.dtc.framework.web.servlet;
 
+import com.dtc.framework.web.guice.GuiceServletSupport;
+import com.google.inject.Injector;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import com.dtc.framework.context.ApplicationContext;
+
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
+/**
+ * 前端控制器：仅从 Guice {@link Injector} 解析 {@link HandlerMapping} / {@link HandlerAdapter} / {@link HandlerInterceptor}。
+ * <p>占位实现：策略初始化通过 {@link GuiceServletSupport} 扫描绑定；后续可改为显式模块注册或 Multibinder。</p>
+ */
 public class DispatcherServlet extends HttpServlet {
-    private ApplicationContext applicationContext;
-    private List<HandlerMapping> handlerMappings = new ArrayList<>();
-    private List<HandlerAdapter> handlerAdapters = new ArrayList<>();
-    private List<HandlerInterceptor> interceptors = new ArrayList<>();
 
-    public DispatcherServlet(ApplicationContext applicationContext) {
-        this.applicationContext = applicationContext;
+    private final Injector injector;
+    private final List<HandlerMapping> handlerMappings = new ArrayList<>();
+    private final List<HandlerAdapter> handlerAdapters = new ArrayList<>();
+    private final List<HandlerInterceptor> interceptors = new ArrayList<>();
+
+    public DispatcherServlet(Injector injector) {
+        this.injector = injector;
     }
 
     @Override
     public void init() throws ServletException {
-        initStrategies(applicationContext);
+        initStrategies(injector);
     }
 
-    protected void initStrategies(ApplicationContext context) {
-        initHandlerMappings(context);
-        initHandlerAdapters(context);
-        initInterceptors(context);
-    }
-
-    private void initHandlerMappings(ApplicationContext context) {
-        Map<String, HandlerMapping> matchingBeans = 
-            context.getBeansOfType(HandlerMapping.class);
-        if (!matchingBeans.isEmpty()) {
-            this.handlerMappings.addAll(matchingBeans.values());
-        }
-    }
-
-    private void initHandlerAdapters(ApplicationContext context) {
-        Map<String, HandlerAdapter> matchingBeans = 
-            context.getBeansOfType(HandlerAdapter.class);
-        if (!matchingBeans.isEmpty()) {
-            this.handlerAdapters.addAll(matchingBeans.values());
-        }
-    }
-
-    private void initInterceptors(ApplicationContext context) {
-        Map<String, HandlerInterceptor> matchingBeans = 
-            context.getBeansOfType(HandlerInterceptor.class);
-        if (!matchingBeans.isEmpty()) {
-            this.interceptors.addAll(matchingBeans.values());
-        }
+    protected void initStrategies(Injector injector) {
+        handlerMappings.clear();
+        handlerAdapters.clear();
+        interceptors.clear();
+        handlerMappings.addAll(GuiceServletSupport.instancesAssignableFrom(injector, HandlerMapping.class));
+        handlerAdapters.addAll(GuiceServletSupport.instancesAssignableFrom(injector, HandlerAdapter.class));
+        interceptors.addAll(GuiceServletSupport.instancesAssignableFrom(injector, HandlerInterceptor.class));
     }
 
     @Override
@@ -75,7 +60,7 @@ public class DispatcherServlet extends HttpServlet {
         mappedHandler.addInterceptors(this.interceptors);
 
         HandlerAdapter ha = getHandlerAdapter(mappedHandler.getHandler());
-        
+
         if (!mappedHandler.applyPreHandle(req, resp)) {
             return;
         }
@@ -113,4 +98,3 @@ public class DispatcherServlet extends HttpServlet {
         resp.sendError(HttpServletResponse.SC_NOT_FOUND);
     }
 }
-

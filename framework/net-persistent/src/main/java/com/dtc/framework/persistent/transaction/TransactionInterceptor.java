@@ -1,8 +1,8 @@
 package com.dtc.framework.persistent.transaction;
 
 import com.dtc.annotations.transaction.Transactional;
-import com.dtc.framework.aop.MethodInterceptor;
-import com.dtc.framework.aop.MethodInvocation;
+import org.aopalliance.intercept.MethodInterceptor;
+import org.aopalliance.intercept.MethodInvocation;
 import com.dtc.framework.persistent.datasource.DataSourceContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

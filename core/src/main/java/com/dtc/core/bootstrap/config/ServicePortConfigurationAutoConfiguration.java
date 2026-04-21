@@ -4,7 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.dtc.annotations.autoconfigure.AutoConfiguration;
-import com.dtc.framework.beans.annotation.Configuration;
+import com.dtc.framework.annotations.Configuration;
 
 /**
  * 服务配置自动配置类

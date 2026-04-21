@@ -1,19 +1,22 @@
 package com.dtc.framework.persistent.transaction.interceptor;
 
-import com.dtc.framework.aop.support.AnnotationMatchingPointcut;
-import com.dtc.framework.aop.support.DefaultPointcutAdvisor;
 import com.dtc.framework.persistent.transaction.PlatformTransactionManager;
-import com.dtc.framework.persistent.transaction.annotation.Transactional;
 
-public class TransactionAttributeSourceAdvisor extends DefaultPointcutAdvisor {
+/**
+ * 占位类型：原实现继承 net-aop 的 {@code DefaultPointcutAdvisor} + {@code AnnotationMatchingPointcut}。
+ * <p>自研 net-aop 已删除后，不再提供切点顾问实现；请在 Guice 中通过
+ * {@code bindInterceptor} 绑定 {@link TransactionInterceptor}（AOP Alliance）。</p>
+ * <p>保留 {@link #getTransactionManager()} 便于测试与过渡期代码持有事务管理器引用。</p>
+ */
+public class TransactionAttributeSourceAdvisor {
+
+    private final PlatformTransactionManager transactionManager;
+
     public TransactionAttributeSourceAdvisor(PlatformTransactionManager transactionManager) {
-        super(new AnnotationMatchingPointcut(Transactional.class), createInterceptor(transactionManager));
+        this.transactionManager = transactionManager;
     }
-    
-    private static TransactionInterceptor createInterceptor(PlatformTransactionManager transactionManager) {
-        TransactionInterceptor interceptor = new TransactionInterceptor();
-        interceptor.setTransactionManager(transactionManager);
-        return interceptor;
+
+    public PlatformTransactionManager getTransactionManager() {
+        return transactionManager;
     }
 }
-

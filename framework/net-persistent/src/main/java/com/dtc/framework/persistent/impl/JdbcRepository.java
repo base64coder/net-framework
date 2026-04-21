@@ -9,8 +9,8 @@ import com.dtc.annotations.persistence.Table;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.dtc.framework.beans.annotation.Inject;
-import com.dtc.framework.beans.factory.bytecode.ReflectionUtils;
+import com.dtc.framework.persistent.internal.PersistReflect;
+import jakarta.inject.Inject;
 import javax.sql.DataSource;
 import java.lang.reflect.Field;
 import java.lang.reflect.ParameterizedType;
@@ -472,7 +472,7 @@ public class JdbcRepository<T, ID> implements BaseRepository<T, ID> {
                     if (value != null) {
                         // 类型转换
                         value = convertValue(value, field.getType());
-                        ReflectionUtils.setField(entity, field, value);
+                        PersistReflect.setField(entity, field, value);
                     }
                 } catch (SQLException e) {
                     // Ignore if column not found (optional safety)
@@ -517,7 +517,7 @@ public class JdbcRepository<T, ID> implements BaseRepository<T, ID> {
     private Object getFieldValue(@NotNull T entity, @NotNull String fieldName) {
         try {
             Field field = entityClass.getDeclaredField(fieldName);
-            return ReflectionUtils.getField(entity, field);
+            return PersistReflect.getField(entity, field);
         } catch (Exception e) {
             log.error("Failed to get field value: {}", fieldName, e);
             return null;
@@ -528,7 +528,7 @@ public class JdbcRepository<T, ID> implements BaseRepository<T, ID> {
     @SuppressWarnings("unchecked")
     private ID getPrimaryKeyValue(@NotNull T entity) {
         try {
-            return (ID) ReflectionUtils.getField(entity, primaryKeyField);
+            return (ID) PersistReflect.getField(entity, primaryKeyField);
         } catch (Exception e) {
             log.error("Failed to get primary key value", e);
             return null;
@@ -537,7 +537,7 @@ public class JdbcRepository<T, ID> implements BaseRepository<T, ID> {
     
     private void setPrimaryKeyValue(@NotNull T entity, @NotNull Object id) {
         try {
-            ReflectionUtils.setField(entity, primaryKeyField, convertValue(id, primaryKeyField.getType()));
+            PersistReflect.setField(entity, primaryKeyField, convertValue(id, primaryKeyField.getType()));
         } catch (Exception e) {
             log.error("Failed to set primary key value", e);
         }

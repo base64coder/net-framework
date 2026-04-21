@@ -17,7 +17,7 @@
   - **分布式事务** - 内置轻量级分布式事务管理器，支持跨服务的全局事务协调 (`@DistributedTransactional`)。
 
 - **🏗️ 现代化的 IoC 容器**
-
+            
   - **轻量级注入** - 实现了轻量级依赖注入容器。
   - **全功能 AOP** - 支持切面编程，轻松实现日志、事务、权限控制。
   - **生命周期管理** - 完善的 Bean 生命周期和应用事件机制。
@@ -35,37 +35,53 @@
 
 ## 📁 项目结构
 
+**目标架构**（依赖方向：扩展层 → 框架层 → 持久化层 → 核心层；详见 [架构重组设计](docs/ARCHITECTURE_REDESIGN.md)）：
+
 ```
 network-service-template/
-├── api/                             # 扩展 API 接口定义
-├── core/                            # 核心框架实现 (Netty, Disruptor, Persistence)
-├── net-framework/                   # 自研框架层
-│   ├── net-beans/                   # IoC 容器实现
+├── api/                             # 扩展 API / SPI 定义（协议、消息、集群接口）
+├── core/                            # 核心层：Netty、Disruptor、Metrics、协议注册、集群基础
+├── framework/                       # 框架层（自研 IoC、AOP、Web、持久化）
+│   ├── net-annotations/             # 统一注解（IoC、Web、持久化、AOP）
+│   ├── net-beans/                   # IoC 容器
 │   ├── net-aop/                     # AOP 实现
-│   ├── net-context/                 # 应用上下文
-│   ├── net-web/                     # Web 框架
-│   └── net-annotations/             # 核心注解定义
-├── net-cluster/                     # 集群和 RPC 支持
-├── extensions/                      # 协议扩展示例
-│   ├── http-extension/              # HTTP/REST 协议实现
-│   ├── mqtt-extension/              # MQTT 协议实现
-│   ├── websocket-extension/         # WebSocket 协议实现
-│   ├── tcp-extension/               # TCP 协议实现
-│   └── udp-extension/               # UDP 协议实现
+│   ├── net-context/                 # 应用上下文、环境、事件
+│   ├── net-web/                     # Web 注解与处理（参数解析、异常处理、响应包装）
+│   ├── net-persistent/              # 持久化（Repository、事务、Dialect、读写分离）
+│   ├── net-expression/              # 表达式等工具
+│   ├── net-api/                     # 扩展 API 实现依赖（与 api 协同）
+│   ├── net-core/                    # 框架核心（生命周期、扩展系统、消息路由等）
+│   └── net-cluster/                 # 集群与 RPC（cluster-common, cluster-rpc, cluster-raft 等）
+├── extensions/                      # 协议扩展实现
+│   ├── http-extension/              # HTTP/REST 协议
+│   ├── mqtt-extension/              # MQTT 协议
+│   ├── websocket-extension/         # WebSocket 协议
+│   ├── tcp-extension/               # TCP 协议
+│   ├── udp-extension/               # UDP 协议
+│   └── custom-extension/            # 自定义协议示例
 └── distribution/                    # 发行包构建
 ```
+
+**设计原则**：核心层仅包含传输与队列，不依赖框架层；持久化统一由框架层 `net-persistent` 提供；扩展层通过 api 与框架/核心交互。
 
 ## 🏗️ 核心架构
 
 ### 系统分层
 
+依赖方向为**自上而下**（上层依赖下层，下层不依赖上层）：
+
 ```mermaid
 graph TD
     User[用户业务代码] --> Extension[扩展层 (API/SPI)]
-    Extension --> Framework[框架层 (IoC, AOP, Utils)]
+    Extension --> Framework[框架层 (IoC, AOP, Utils, Web)]
     Framework --> Persistence[持久化层 (JDBC, TX, Dialect)]
     Persistence --> Core[核心层 (Netty, Disruptor, Metrics)]
 ```
+
+- **核心层**：仅负责网络 IO、Disruptor 消息队列、指标与诊断。
+- **持久化层**：JDBC 封装、事务、多方言、读写分离（由 `framework/net-persistent` 实现）。
+- **框架层**：IoC、AOP、Web 注解与处理、配置与生命周期。
+- **扩展层**：协议扩展 API 定义与各协议实现（HTTP、TCP、UDP 等）。
 
 ### 消息处理流水线
 
@@ -442,6 +458,9 @@ NetworkMessageConsumer (队列消费者)
 
 ## 📚 相关文档
 
+- [架构重组设计](docs/ARCHITECTURE_REDESIGN.md) - 基于 README 核心理念的架构与模块重新规划（分层、依赖、迁移步骤）
+- [编译期 Bean 生成设计](docs/COMPILE_TIME_BEAN_GENERATION.md) - 编译期生成 BeanDefinition 或工厂类、实现 Micronaut 风格零反射 IoC 的设计与最佳实践
+- [DSL 表达式引擎设计](docs/DSL_EXPRESSION_DESIGN.md) - @Value("#{...}") 受限 DSL、编译期验证与代码生成、与实现对照
 - [设计分析报告](docs/DESIGN_ANALYSIS_REPORT.md) - 项目设计和功能完整性分析
 - [问题清单](docs/DESIGN_ANALYSIS_ISSUES.md) - 已发现的问题和修复状态
 - [Spring Framework 对比](docs/Network%20Service%20Template%20vs%20Spring%20Framework%20对比分析报告.md) - 与 Spring Framework 的详细对比

@@ -2,7 +2,7 @@ package com.dtc.framework.persistent.impl;
 
 import com.dtc.api.annotations.NotNull;
 import com.dtc.api.annotations.Nullable;
-import com.dtc.framework.beans.factory.bytecode.ReflectionUtils;
+import com.dtc.framework.persistent.internal.PersistReflect;
 import com.dtc.framework.persistent.*;
 import com.dtc.annotations.persistence.*;
 import java.lang.reflect.Type;
@@ -397,7 +397,7 @@ public class DefaultRelationHandler implements RelationHandler {
                 Object value = rs.getObject(columnName);
                 if (value != null) {
                     value = convertValue(value, field.getType());
-                    ReflectionUtils.setField(entity, field, value);
+                    PersistReflect.setField(entity, field, value);
                 }
             }
             
@@ -430,7 +430,7 @@ public class DefaultRelationHandler implements RelationHandler {
     private Object getFieldValue(@NotNull Object entity, @NotNull String fieldName) {
         try {
             Field field = entity.getClass().getDeclaredField(fieldName);
-            return ReflectionUtils.getField(entity, field);
+            return PersistReflect.getField(entity, field);
         } catch (Exception e) {
             log.error("Failed to get field value: {}", fieldName, e);
             return null;
@@ -442,7 +442,7 @@ public class DefaultRelationHandler implements RelationHandler {
      */
     private void setFieldValue(@NotNull Object entity, @NotNull Field field, @Nullable Object value) {
         try {
-            ReflectionUtils.setField(entity, field, value);
+            PersistReflect.setField(entity, field, value);
         } catch (Exception e) {
             log.error("Failed to set field value: {}", field.getName(), e);
         }

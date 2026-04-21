@@ -20,6 +20,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import org.mockito.MockitoAnnotations;
 
+import org.aopalliance.intercept.MethodInvocation;
+
 import com.dtc.annotations.transaction.DistributedTransactional;
 import com.dtc.core.persistence.transaction.SmartTransactionInterceptor;
 
@@ -32,7 +34,7 @@ public class DistributedTransactionRpcIntegrationTest {
     @Mock
     private com.dtc.core.persistence.transaction.distributed.GlobalTransactionManager mockGlobalTransactionManager;
 
-    private com.dtc.framework.aop.MethodInvocation mockInvocation; // 使用框架的 MethodInvocation 接口
+    private MethodInvocation mockInvocation;
 
     @Mock
     private com.dtc.core.persistence.DataSourceProvider mockDataSourceProvider;
@@ -84,7 +86,7 @@ public class DistributedTransactionRpcIntegrationTest {
         mockInvocation = createMockInvocation(method, testService, () -> testService.localOperation());
         
         // 执行（进行类型转换）
-        Object result = interceptor.invoke((com.dtc.framework.aop.MethodInvocation) mockInvocation);
+        Object result = interceptor.invoke(mockInvocation);
         
         // 验证
         assertNotNull(result);
@@ -216,11 +218,10 @@ public class DistributedTransactionRpcIntegrationTest {
     /**
      * 创建mock invocation对象
      */
-    private com.dtc.framework.aop.MethodInvocation createMockInvocation(Method method, Object target, java.util.function.Supplier<Object> proceedSupplier) {
-        // 使用 com.dtc.framework.aop.MethodInvocation 接口
-        return (com.dtc.framework.aop.MethodInvocation) java.lang.reflect.Proxy.newProxyInstance(
-            com.dtc.framework.aop.MethodInvocation.class.getClassLoader(),
-            new Class<?>[]{com.dtc.framework.aop.MethodInvocation.class},
+    private MethodInvocation createMockInvocation(Method method, Object target, java.util.function.Supplier<Object> proceedSupplier) {
+        return (MethodInvocation) java.lang.reflect.Proxy.newProxyInstance(
+            MethodInvocation.class.getClassLoader(),
+            new Class<?>[]{MethodInvocation.class},
             (proxy, m, args) -> {
                 if ("getMethod".equals(m.getName())) {
                     return method;

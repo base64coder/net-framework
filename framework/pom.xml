@@ -11,17 +11,13 @@
     <artifactId>framework</artifactId>
     <packaging>pom</packaging>
     <name>framework</name>
-    <description>融合Spring、Guice、Dagger优点的轻量级高性能IoC/AOP框架</description>
+    <description>框架层：注解、API、集群、持久化、Web（自研 net-beans/net-context/net-aop 已移除，改用 Guice 见 删除模块.md）</description>
 
+    <!-- 已移除自研 IoC/AOP：net-beans、net-context、net-aop、net-expression、net-core（迁移 Guice 见 删除模块.md） -->
     <modules>
         <module>net-annotations</module>
-        <module>net-aop</module>
         <module>net-api</module>
-        <module>net-beans</module>
         <module>net-cluster</module>
-        <module>net-context</module>
-        <module>net-core</module>
-        <module>net-expression</module>
         <module>net-persistent</module>
         <module>net-web</module>
     </modules>

@@ -5,10 +5,9 @@ import org.slf4j.LoggerFactory;
 
 import com.dtc.api.annotations.NotNull;
 import com.dtc.core.messaging.MessageHandlerRegistry;
-import com.dtc.framework.beans.annotation.Inject;
-import com.dtc.framework.beans.annotation.PostConstruct;
 import com.dtc.framework.context.ApplicationContext;
 
+import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
 /**
@@ -39,7 +38,7 @@ public class MessageHandlerInitializer {
      * 在 Bean 创建完成后初始化消息处理器
      * 使用 @PostConstruct 确保所有依赖都已注入，避免循环依赖
      */
-    @PostConstruct
+    @javax.annotation.PostConstruct
     public void initialize() {
         if (initialized) {
             return;

@@ -2,7 +2,7 @@ package com.dtc.framework.persistent;
 
 import com.dtc.api.annotations.NotNull;
 import com.dtc.api.annotations.Nullable;
-import com.dtc.framework.beans.factory.bytecode.ReflectionUtils;
+import com.dtc.framework.persistent.internal.PersistReflect;
 import com.dtc.framework.persistent.impl.DefaultRelationHandler;
 import com.dtc.annotations.persistence.*;
 import org.slf4j.Logger;
@@ -249,7 +249,7 @@ public class CascadeHandler {
     @Nullable
     private Object getFieldValue(@NotNull Object entity, @NotNull Field field) {
         try {
-            return com.dtc.framework.beans.factory.bytecode.ReflectionUtils.getField(entity, field);
+            return PersistReflect.getField(entity, field);
         } catch (Exception e) {
             log.error("Failed to get field value: {}", field.getName(), e);
             return null;

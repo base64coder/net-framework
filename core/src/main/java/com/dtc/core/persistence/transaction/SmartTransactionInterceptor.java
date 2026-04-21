@@ -15,11 +15,10 @@ import com.dtc.core.persistence.datasource.DataSourceContext;
 import com.dtc.core.persistence.transaction.distributed.GlobalTransactionManager;
 import com.dtc.core.persistence.transaction.distributed.RpcCallContext;
 import com.dtc.core.persistence.transaction.distributed.TransactionContext;
-import com.dtc.framework.aop.MethodInterceptor;
-import com.dtc.framework.aop.MethodInvocation;
-import com.dtc.framework.aop.annotation.Order;
-
 import jakarta.inject.Inject;
+
+import org.aopalliance.intercept.MethodInterceptor;
+import org.aopalliance.intercept.MethodInvocation;
 
 /**
  * 智能事务拦截器
@@ -40,7 +39,6 @@ import jakarta.inject.Inject;
  * @Author Jun Liu
  * @Date 2025.12.15
  */
-@Order(1) // 最高优先级，确保事务拦截器最先执行
 public class SmartTransactionInterceptor implements MethodInterceptor {
 
     private static final Logger log = LoggerFactory.getLogger(SmartTransactionInterceptor.class);

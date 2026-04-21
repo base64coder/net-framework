@@ -3,7 +3,7 @@ package com.dtc.core.bootstrap.launcher;
 import com.dtc.api.annotations.NotNull;
 import com.dtc.core.bootstrap.config.ListenerConfiguration;
 import com.dtc.core.bootstrap.config.ServerConfiguration;
-import com.dtc.framework.beans.annotation.Inject;
+import jakarta.inject.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

@@ -16,15 +16,25 @@
     <dependencies>
         <dependency>
             <groupId>com.dtc</groupId>
-            <artifactId>net-context</artifactId>
+            <artifactId>net-api</artifactId>
+            <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>com.dtc</groupId>
-            <artifactId>net-aop</artifactId>
+            <artifactId>net-annotations</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.inject</groupId>
+            <artifactId>jakarta.inject-api</artifactId>
         </dependency>
         <dependency>
             <groupId>jakarta.persistence</groupId>
             <artifactId>jakarta.persistence-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.google.inject</groupId>
+            <artifactId>guice</artifactId>
         </dependency>
         <dependency>
             <groupId>com.zaxxer</groupId>

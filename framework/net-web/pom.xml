@@ -16,7 +16,11 @@
     <dependencies>
         <dependency>
             <groupId>com.dtc</groupId>
-            <artifactId>net-context</artifactId>
+            <artifactId>net-annotations</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.google.inject</groupId>
+            <artifactId>guice</artifactId>
         </dependency>
         <dependency>
             <groupId>io.netty</groupId>

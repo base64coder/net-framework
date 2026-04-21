@@ -1,8 +1,8 @@
 package com.dtc.core.bootstrap.config;
 
 import com.dtc.api.annotations.NotNull;
-import com.dtc.framework.beans.annotation.Component;
-import com.dtc.framework.beans.annotation.ConfigurationProperties;
+import com.dtc.framework.annotations.Component;
+import com.dtc.framework.annotations.ConfigurationProperties;
 
 /**
  * Custom 服务配置

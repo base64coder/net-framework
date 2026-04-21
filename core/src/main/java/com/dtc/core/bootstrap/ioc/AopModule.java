@@ -3,36 +3,17 @@ package com.dtc.core.bootstrap.ioc;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.dtc.framework.aop.aspectj.annotation.AspectJAnnotationProcessor;
-import com.dtc.framework.aop.framework.AopProxyPostProcessor;
-import com.dtc.framework.aop.framework.InterceptorRegistry;
-import com.dtc.framework.beans.factory.BeanPostProcessor;
-import com.dtc.framework.beans.module.AbstractModule;
+import com.google.inject.AbstractModule;
 
 /**
- * AOP 模块
- * 配置 AOP 相关的依赖注入，包括 AspectJ 注解支持
- * 
- * @Author Jun Liu
- * @Date 2025.12.17
+ * 原自研 AOP 装配入口；框架 AOP 模块已移除，此处保留空模块以维持模块列表稳定。
  */
 public class AopModule extends AbstractModule {
-    
+
     private static final Logger log = LoggerFactory.getLogger(AopModule.class);
-    
+
     @Override
     protected void configure() {
-        log.info("Configuring AOP module...");
-        
-        // 注册 InterceptorRegistry
-        bind(InterceptorRegistry.class).asEagerSingleton();
-        
-        // 注册 AopProxyPostProcessor（BeanPostProcessor）
-        bind(BeanPostProcessor.class).to(AopProxyPostProcessor.class).asEagerSingleton();
-        
-        // 注册 AspectJAnnotationProcessor（在容器初始化后扫描切面）
-        bind(AspectJAnnotationProcessor.class).asEagerSingleton();
-        
-        log.info("AOP module configured successfully");
+        log.debug("AopModule: legacy AOP stack removed; no bindings.");
     }
 }
