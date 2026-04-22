@@ -3,7 +3,6 @@ package com.dtc.framework.context;
 import java.util.Map;
 
 import com.dtc.api.annotations.NotNull;
-import com.dtc.api.annotations.Nullable;
 import com.dtc.framework.beans.env.Environment;
 import com.dtc.framework.beans.factory.BeanFactory;
 
@@ -16,6 +15,9 @@ public interface ApplicationContext extends BeanFactory {
     @NotNull
     <T> T getBean(@NotNull Class<T> requiredType);
 
+    /**
+     * 按类型枚举已绑定实例。Guice 实现下会对每个匹配绑定调用 {@code getInstance}，慎用 {@code Object.class} 等过宽类型。
+     */
     @NotNull
     <T> Map<String, T> getBeansOfType(@NotNull Class<T> type);
 
@@ -29,9 +31,4 @@ public interface ApplicationContext extends BeanFactory {
 
     @NotNull
     Environment getEnvironment();
-
-    /**
-     * 旧容器中的动态注册入口；Guice 模式下不支持运行时追加绑定。
-     */
-    void register(Class<?>... componentClasses);
 }

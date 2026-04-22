@@ -32,6 +32,7 @@ public class IoCContainerFactory {
             modules.add(new PostConstructModule());
             modules.add(new LifecycleModule());
             modules.add(new ConfigurationModule(configuration));
+            modules.add(new ServiceConfigurationModule());
             modules.add(new PersistenceModule());
             modules.add(new NettyModule());
             modules.add(new NetworkServiceMainModule());
@@ -77,6 +78,7 @@ public class IoCContainerFactory {
         List<Module> modules = new ArrayList<>();
         modules.add(new SystemInformationModule(configuration));
         modules.add(new ConfigurationModule(configuration));
+        modules.add(new ServiceConfigurationModule());
         modules.add(new PostConstructModule());
         modules.add(new LifecycleModule());
         modules.add(new ExtensionModule());

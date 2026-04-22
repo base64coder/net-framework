@@ -1,32 +1,31 @@
 package com.dtc.framework.context;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import java.util.Set;
 
 import com.dtc.api.annotations.NotNull;
 import com.dtc.framework.beans.env.Environment;
 import com.dtc.framework.context.env.StandardEnvironment;
-import com.google.inject.Binding;
 import com.google.inject.Injector;
 import com.google.inject.Key;
-import com.google.inject.TypeLiteral;
 import com.google.inject.Provider;
-import com.google.inject.name.Named;
 
 /**
- * 包装 Guice {@link Injector} 的 {@link ApplicationContext}。
+ * 包装 Guice {@link Injector} 的 {@link ApplicationContext}（薄门面：无动态 {@code register}）。
  */
 public class GuiceApplicationContext implements ApplicationContext {
 
-    private static final Logger log = LoggerFactory.getLogger(GuiceApplicationContext.class);
-
     private final Injector injector;
     private final Environment environment = new StandardEnvironment();
+
+    /** 绑定名缓存（{@link #getBeanNamesForType(Class)} 结果，不含实例化）。 */
+    private volatile String[] beanDefinitionNameCache;
+
+    private volatile Set<String> beanNameSetCache;
 
     public GuiceApplicationContext(@NotNull Injector injector) {
         this.injector = injector;
@@ -45,26 +44,7 @@ public class GuiceApplicationContext implements ApplicationContext {
     @Override
     @NotNull
     public <T> Map<String, T> getBeansOfType(@NotNull Class<T> type) {
-        Map<String, T> map = new LinkedHashMap<>();
-        for (Map.Entry<Key<?>, Binding<?>> e : injector.getAllBindings().entrySet()) {
-            Key<?> key = e.getKey();
-            Class<?> raw = key.getTypeLiteral().getRawType();
-            if (Provider.class.equals(raw)) {
-                continue;
-            }
-            if (!type.isAssignableFrom(raw)) {
-                continue;
-            }
-            try {
-                T inst = type.cast(injector.getInstance(key));
-                map.putIfAbsent(beanNameFor(key), inst);
-            } catch (RuntimeException ex) {
-                if (log.isTraceEnabled()) {
-                    log.trace("Skip binding {}: {}", key, ex.toString());
-                }
-            }
-        }
-        return map;
+        return GuiceBeans.getBeansOfType(injector, type);
     }
 
     @Override
@@ -77,7 +57,7 @@ public class GuiceApplicationContext implements ApplicationContext {
                 continue;
             }
             if (type.isAssignableFrom(raw)) {
-                names.add(beanNameFor(key));
+                names.add(GuiceBeans.beanNameForKey(key));
             }
         }
         return names.toArray(new String[0]);
@@ -86,17 +66,30 @@ public class GuiceApplicationContext implements ApplicationContext {
     @Override
     @NotNull
     public String[] getBeanDefinitionNames() {
-        return getBeanNamesForType(Object.class);
+        String[] cached = beanDefinitionNameCache;
+        if (cached != null) {
+            return Arrays.copyOf(cached, cached.length);
+        }
+        synchronized (this) {
+            if (beanDefinitionNameCache == null) {
+                beanDefinitionNameCache = getBeanNamesForType(Object.class);
+            }
+            return Arrays.copyOf(beanDefinitionNameCache, beanDefinitionNameCache.length);
+        }
     }
 
     @Override
     public boolean containsBean(@NotNull String name) {
-        for (String n : getBeanDefinitionNames()) {
-            if (name.equals(n)) {
-                return true;
+        Set<String> set = beanNameSetCache;
+        if (set == null) {
+            synchronized (this) {
+                if (beanNameSetCache == null) {
+                    beanNameSetCache = new HashSet<>(Arrays.asList(getBeanDefinitionNames()));
+                }
+                set = beanNameSetCache;
             }
         }
-        return false;
+        return set.contains(name);
     }
 
     @Override
@@ -105,22 +98,8 @@ public class GuiceApplicationContext implements ApplicationContext {
         return environment;
     }
 
-    @Override
-    public void register(Class<?>... componentClasses) {
-        log.warn("Guice ApplicationContext does not support dynamic register(); ignored {} class(es)",
-                componentClasses != null ? componentClasses.length : 0);
-    }
-
     @NotNull
     public Injector getInjector() {
         return injector;
-    }
-
-    private static String beanNameFor(Key<?> key) {
-        if (key.getAnnotation() instanceof Named named) {
-            return named.value();
-        }
-        TypeLiteral<?> tl = key.getTypeLiteral();
-        return tl.getRawType().getName();
     }
 }

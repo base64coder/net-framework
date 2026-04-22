@@ -14,6 +14,8 @@ import com.dtc.core.web.exception.ApiException;
 import com.dtc.core.web.response.BusinessCode;
 import com.dtc.framework.context.MessageSource;
 
+import jakarta.inject.Inject;
+
 /**
  * 国际化消息处理器
  * 处理 ResponseEntity 和 ApiException 的国际化消息
@@ -27,6 +29,7 @@ public class I18nMessageHandler {
     
     private final MessageSource messageSource;
     
+    @Inject
     public I18nMessageHandler(@NotNull MessageSource messageSource) {
         this.messageSource = messageSource;
     }

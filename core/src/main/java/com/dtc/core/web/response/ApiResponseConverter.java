@@ -13,6 +13,8 @@ import com.dtc.core.network.ResponseEntity;
 import com.dtc.core.web.i18n.I18nMessageHandler;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import jakarta.inject.Inject;
+
 /**
  * 响应转换器
  * 处理 ResponseEntity 的序列化和国际化
@@ -27,6 +29,7 @@ public class ApiResponseConverter {
     private final ObjectMapper objectMapper;
     private final I18nMessageHandler i18nHandler;
     
+    @Inject
     public ApiResponseConverter(@NotNull ObjectMapper objectMapper, @NotNull I18nMessageHandler i18nHandler) {
         this.objectMapper = objectMapper;
         this.i18nHandler = i18nHandler;

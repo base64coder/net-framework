@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import com.dtc.annotations.context.ComponentScan;
 import com.dtc.core.bootstrap.ioc.GuiceApplicationContexts;
 import com.dtc.framework.annotations.Configuration;
-import com.dtc.framework.context.ApplicationContext;
+import com.dtc.framework.context.GuiceApplicationContext;
 import com.google.inject.AbstractModule;
 import com.google.inject.Singleton;
 
@@ -19,14 +19,14 @@ class ComponentScanConfigTest {
 
     @Test
     void testExtractComponentScan_WithBasePackages() {
-        ApplicationContext context = GuiceApplicationContexts.create(new AbstractModule() {
+        GuiceApplicationContext context = GuiceApplicationContexts.create(new AbstractModule() {
             @Override
             protected void configure() {
                 bind(TestConfigWithPackages.class).in(Singleton.class);
             }
         });
 
-        ComponentScanConfig config = new ComponentScanConfig(context);
+        ComponentScanConfig config = new ComponentScanConfig(context.getInjector());
         List<String> basePackages = config.getBasePackages();
         assertFalse(basePackages.isEmpty());
         assertTrue(basePackages.contains("com.example"));
@@ -35,14 +35,14 @@ class ComponentScanConfigTest {
 
     @Test
     void testExtractComponentScan_WithBasePackageClasses() {
-        ApplicationContext context = GuiceApplicationContexts.create(new AbstractModule() {
+        GuiceApplicationContext context = GuiceApplicationContexts.create(new AbstractModule() {
             @Override
             protected void configure() {
                 bind(TestConfigWithClasses.class).in(Singleton.class);
             }
         });
 
-        ComponentScanConfig config = new ComponentScanConfig(context);
+        ComponentScanConfig config = new ComponentScanConfig(context.getInjector());
         List<String> basePackages = config.getBasePackages();
         assertFalse(basePackages.isEmpty());
         assertTrue(basePackages.contains("com.dtc.core.web"));
@@ -50,14 +50,14 @@ class ComponentScanConfigTest {
 
     @Test
     void testExtractComponentScan_DefaultPackage() {
-        ApplicationContext context = GuiceApplicationContexts.create(new AbstractModule() {
+        GuiceApplicationContext context = GuiceApplicationContexts.create(new AbstractModule() {
             @Override
             protected void configure() {
                 bind(TestConfigDefault.class).in(Singleton.class);
             }
         });
 
-        ComponentScanConfig config = new ComponentScanConfig(context);
+        ComponentScanConfig config = new ComponentScanConfig(context.getInjector());
         List<String> basePackages = config.getBasePackages();
         assertFalse(basePackages.isEmpty());
         assertTrue(basePackages.contains("com.dtc.core.web"));
@@ -65,13 +65,13 @@ class ComponentScanConfigTest {
 
     @Test
     void testExtractComponentScan_NoConfig() {
-        ApplicationContext context = GuiceApplicationContexts.create(new AbstractModule() {
+        GuiceApplicationContext context = GuiceApplicationContexts.create(new AbstractModule() {
             @Override
             protected void configure() {
             }
         });
 
-        ComponentScanConfig config = new ComponentScanConfig(context);
+        ComponentScanConfig config = new ComponentScanConfig(context.getInjector());
         String firstPackage = config.getFirstBasePackage();
         assertEquals("com", firstPackage);
     }

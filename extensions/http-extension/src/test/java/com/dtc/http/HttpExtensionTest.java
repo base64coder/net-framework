@@ -29,7 +29,7 @@ import com.dtc.core.network.http.HttpRequestHandler;
 import com.dtc.core.network.http.HttpResponseHandler;
 import com.dtc.core.network.http.HttpRouteManager;
 import com.dtc.core.network.http.HttpServer;
-import com.dtc.framework.context.ApplicationContext;
+import com.google.inject.Injector;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -70,7 +70,7 @@ public class HttpExtensionTest {
     private com.dtc.core.statistics.StatisticsCollector statisticsCollector;
 
     @Mock
-    private ApplicationContext applicationContext;
+    private Injector injector;
 
     private HttpExtension httpExtension;
 
@@ -93,7 +93,7 @@ public class HttpExtensionTest {
                 middlewareManager,
                 messageQueue,
                 statisticsCollector,
-                applicationContext);
+                injector);
     }
 
     @Test

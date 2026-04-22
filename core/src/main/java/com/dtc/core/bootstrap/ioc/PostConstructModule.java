@@ -9,8 +9,10 @@ import com.google.inject.spi.InjectionListener;
 import com.google.inject.spi.TypeEncounter;
 import com.google.inject.spi.TypeListener;
 
+import jakarta.annotation.PostConstruct;
+
 /**
- * 在 Guice 注入完成后调用 {@link javax.annotation.PostConstruct} 方法。
+ * 在 Guice 注入完成后调用 {@link PostConstruct} 方法。
  */
 public class PostConstructModule extends AbstractModule {
 
@@ -27,7 +29,7 @@ public class PostConstructModule extends AbstractModule {
     private static void invokePostConstruct(Object injectee) {
         Class<?> c = injectee.getClass();
         for (Method m : c.getMethods()) {
-            if (m.isAnnotationPresent(javax.annotation.PostConstruct.class)) {
+            if (m.isAnnotationPresent(PostConstruct.class)) {
                 try {
                     m.setAccessible(true);
                     m.invoke(injectee);

@@ -24,7 +24,7 @@ class ConfigurationServiceTest {
     void setUp() {
         MockitoAnnotations.openMocks(this);
         when(serverConfiguration.getServerName()).thenReturn("test-server");
-        configurationService = new ConfigurationService(serverConfiguration);
+        configurationService = new ConfigurationService(serverConfiguration, false);
     }
 
     @Test

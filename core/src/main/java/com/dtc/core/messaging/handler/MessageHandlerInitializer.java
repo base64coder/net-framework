@@ -5,8 +5,9 @@ import org.slf4j.LoggerFactory;
 
 import com.dtc.api.annotations.NotNull;
 import com.dtc.core.messaging.MessageHandlerRegistry;
-import com.dtc.framework.context.ApplicationContext;
+import com.google.inject.Injector;
 
+import jakarta.annotation.PostConstruct;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
@@ -23,14 +24,14 @@ public class MessageHandlerInitializer {
     private static final Logger log = LoggerFactory.getLogger(MessageHandlerInitializer.class);
     
     private final MessageHandlerRegistry registry;
-    private final ApplicationContext applicationContext;
+    private final Injector injector;
     private volatile boolean initialized = false;
     
     @Inject
-    public MessageHandlerInitializer(@NotNull MessageHandlerRegistry registry, 
-                                     @NotNull ApplicationContext applicationContext) {
+    public MessageHandlerInitializer(@NotNull MessageHandlerRegistry registry,
+                                     @NotNull Injector injector) {
         this.registry = registry;
-        this.applicationContext = applicationContext;
+        this.injector = injector;
         // 不再在构造函数中初始化，改为使用 @PostConstruct 避免循环依赖
     }
     
@@ -38,7 +39,7 @@ public class MessageHandlerInitializer {
      * 在 Bean 创建完成后初始化消息处理器
      * 使用 @PostConstruct 确保所有依赖都已注入，避免循环依赖
      */
-    @javax.annotation.PostConstruct
+    @PostConstruct
     public void initialize() {
         if (initialized) {
             return;
@@ -50,8 +51,8 @@ public class MessageHandlerInitializer {
             
             try {
                 // 从 @ComponentScan 注解获取扫描包配置
-                com.dtc.core.web.ComponentScanConfig scanConfig = 
-                    new com.dtc.core.web.ComponentScanConfig(applicationContext);
+                com.dtc.core.web.ComponentScanConfig scanConfig =
+                    new com.dtc.core.web.ComponentScanConfig(injector);
                 java.util.List<String> basePackages = scanConfig.getBasePackages();
                 
                 // 如果系统属性指定了包路径，优先使用系统属性（向后兼容）
@@ -65,7 +66,7 @@ public class MessageHandlerInitializer {
                 
                 // 扫描所有配置的包
                 for (String pkg : basePackages) {
-                    registry.scanAndRegister(applicationContext, pkg);
+                    registry.scanAndRegister(injector, pkg);
                 }
                 
                 log.info("✅ Message handler initialization completed");

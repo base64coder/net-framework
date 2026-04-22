@@ -5,7 +5,7 @@ import com.dtc.core.bootstrap.config.ServerConfiguration;
 import com.dtc.core.extensions.ExtensionManager;
 import com.dtc.core.network.netty.NettyBootstrap;
 import jakarta.inject.Inject;
-import com.dtc.framework.context.ApplicationContext;
+import com.google.inject.Injector;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -23,7 +23,7 @@ public class NetworkServiceLauncher {
     private static final Logger log = LoggerFactory.getLogger(NetworkServiceLauncher.class);
 
     private final @NotNull ServerConfiguration configuration;
-    private final @NotNull ApplicationContext applicationContext;
+    private final @NotNull Injector injector;
     private final @NotNull NettyBootstrap nettyBootstrap;
     private final @NotNull ExtensionManager extensionManager;
     private final @NotNull StartupBanner startupBanner;
@@ -32,11 +32,11 @@ public class NetworkServiceLauncher {
     private volatile boolean started = false;
 
     @Inject
-    public NetworkServiceLauncher(@NotNull ServerConfiguration configuration, @NotNull ApplicationContext applicationContext,
+    public NetworkServiceLauncher(@NotNull ServerConfiguration configuration, @NotNull Injector injector,
             @NotNull NettyBootstrap nettyBootstrap, @NotNull ExtensionManager extensionManager,
             @NotNull StartupBanner startupBanner, @NotNull java.util.Set<StartupHook> startupHooks) {
         this.configuration = configuration;
-        this.applicationContext = applicationContext;
+        this.injector = injector;
         this.nettyBootstrap = nettyBootstrap;
         this.extensionManager = extensionManager;
         this.startupBanner = startupBanner;
@@ -146,12 +146,10 @@ public class NetworkServiceLauncher {
     }
 
     /**
-     * 获取依赖注入容器
-     * 
-     * @return 应用上下文
+     * 获取 Guice 注入器。
      */
     @NotNull
-    public ApplicationContext getApplicationContext() {
-        return applicationContext;
+    public Injector getInjector() {
+        return injector;
     }
 }

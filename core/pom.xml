@@ -28,11 +28,7 @@
             <artifactId>net-annotations</artifactId>
             <version>${project.version}</version>
         </dependency>
-        <dependency>
-            <groupId>com.dtc</groupId>
-            <artifactId>net-web</artifactId>
-            <version>${project.version}</version>
-        </dependency>
+        <!-- net-web / Servlet MVC 集成迁至 framework/net-http-mvc，内核仅依赖 net-api 中的派发契约 -->
 
         <!-- net-beans / net-context / net-aop 已移除，迁移 Guice -->
         <!-- AOP Alliance API - 使用反射加载，避免直接依赖 -->
@@ -130,11 +126,9 @@
             <artifactId>grpc-stub</artifactId>
         </dependency>
 
-        <!-- javax.annotation 支持 -->
         <dependency>
-            <groupId>javax.annotation</groupId>
-            <artifactId>javax.annotation-api</artifactId>
-            <version>1.3.2</version>
+            <groupId>jakarta.annotation</groupId>
+            <artifactId>jakarta.annotation-api</artifactId>
         </dependency>
         <dependency>
             <groupId>com.lmax</groupId>
@@ -169,8 +163,10 @@
                         com.google.protobuf:protoc:${protobuf.version}:exe:${os.detected.classifier}</protocArtifact>
                     <pluginId>grpc-java</pluginId>
                     <pluginArtifact>
-                        io.grpc:protoc-gen-grpc-java:1.50.2:exe:${os.detected.classifier}
+                        io.grpc:protoc-gen-grpc-java:${grpc.version}:exe:${os.detected.classifier}
                     </pluginArtifact>
+                    <!-- 与 grpc &lt; 1.74 兼容：显式省略 @javax.annotation.Generated；1.74 起为编译器默认 -->
+                    <protocPluginParameter>@generated=omit</protocPluginParameter>
                 </configuration>
                 <executions>
                     <execution>

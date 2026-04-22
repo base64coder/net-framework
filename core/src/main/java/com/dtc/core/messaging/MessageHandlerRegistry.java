@@ -18,7 +18,7 @@ import com.dtc.annotations.web.UdpHandler;
 import com.dtc.annotations.web.WebSocketHandler;
 import com.dtc.api.annotations.NotNull;
 import com.dtc.api.annotations.Nullable;
-import com.dtc.framework.context.ApplicationContext;
+import com.google.inject.Injector;
 
 /**
  * 消息处理器注册表
@@ -37,10 +37,10 @@ public class MessageHandlerRegistry {
     /**
      * 扫描并注册消息处理器
      * 
-     * @param applicationContext 应用上下文
+     * @param injector Guice 注入器
      * @param basePackage 扫描的基础包路径
      */
-    public void scanAndRegister(@NotNull ApplicationContext applicationContext, @NotNull String basePackage) {
+    public void scanAndRegister(@NotNull Injector injector, @NotNull String basePackage) {
         log.info("Scanning message handlers in package: {}", basePackage);
         
         try {
@@ -48,7 +48,7 @@ public class MessageHandlerRegistry {
             
             for (Class<?> clazz : classes) {
                 if (clazz.isAnnotationPresent(MessageHandler.class)) {
-                    registerHandlerClass(applicationContext, clazz);
+                    registerHandlerClass(injector, clazz);
                 }
             }
             
@@ -61,9 +61,9 @@ public class MessageHandlerRegistry {
     /**
      * 注册处理器类
      */
-    private void registerHandlerClass(@NotNull ApplicationContext applicationContext, @NotNull Class<?> handlerClass) {
+    private void registerHandlerClass(@NotNull Injector injector, @NotNull Class<?> handlerClass) {
         try {
-            Object handlerInstance = applicationContext.getBean(handlerClass);
+            Object handlerInstance = injector.getInstance(handlerClass);
             if (handlerInstance == null) {
                 log.warn("Failed to get instance of handler class: {}", handlerClass.getName());
                 return;

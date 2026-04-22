@@ -1,5 +1,7 @@
 # 仅保留4个模块并使用 Google Guice 的可行性分析
 
+> **说明（阶段 G）**：本文为迁移前可行性草稿；当前仓库 **`framework`** 模块集合、**Guice** 装配与 **Protobuf / gRPC** 工具链请以 **`README.md`**、**`删除模块.md`**、**`plan.md`** 及根 **`pom.xml`** 为准。
+
 ## 一、保留的模块
 
 1. **framework/net-api** - 基础 API 层

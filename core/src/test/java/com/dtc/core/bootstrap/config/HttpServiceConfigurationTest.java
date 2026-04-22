@@ -6,29 +6,45 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import com.dtc.core.bootstrap.ioc.ConfigurationModule;
 import com.dtc.core.bootstrap.ioc.GuiceApplicationContexts;
+import com.dtc.core.bootstrap.ioc.ServiceConfigurationModule;
 import com.dtc.framework.context.ApplicationContext;
-import com.google.inject.AbstractModule;
-import com.google.inject.Singleton;
 
 class HttpServiceConfigurationTest {
 
     @Test
-    void testHttpServiceConfigurationBinding() {
-        ApplicationContext context = GuiceApplicationContexts.create(new AbstractModule() {
-            @Override
-            protected void configure() {
-                bind(HttpServiceConfiguration.class).in(Singleton.class);
+    void testHttpServiceConfigurationBindingFromClasspathYaml() {
+        String previousProfile = System.getProperty("app.profile");
+        try {
+            System.setProperty("app.profile", "dev");
+            ServerConfiguration serverConfiguration = ServerConfiguration.builder()
+                    .serverName("test-server")
+                    .configFolder("target/test-config-nonexistent-xyz")
+                    .build();
+
+            ApplicationContext context = GuiceApplicationContexts.create(
+                    new ConfigurationModule(serverConfiguration),
+                    new ServiceConfigurationModule());
+
+            HttpServiceConfiguration config = context.getBean(HttpServiceConfiguration.class);
+            assertNotNull(config);
+
+            assertEquals(8080, config.getPort());
+            assertEquals("0.0.0.0", config.getHost());
+            assertTrue(config.isEnabled());
+            assertEquals(1000, config.getMaxConnections());
+            assertTrue(config.isCorsEnabled());
+
+            TcpServiceConfiguration tcp = context.getBean(TcpServiceConfiguration.class);
+            assertEquals(9999, tcp.getPort());
+            assertTrue(tcp.isKeepAlive());
+        } finally {
+            if (previousProfile == null) {
+                System.clearProperty("app.profile");
+            } else {
+                System.setProperty("app.profile", previousProfile);
             }
-        });
-
-        HttpServiceConfiguration config = context.getBean(HttpServiceConfiguration.class);
-        assertNotNull(config);
-
-        assertEquals(8080, config.getPort());
-        assertEquals("0.0.0.0", config.getHost());
-        assertTrue(config.isEnabled());
-        assertEquals(1000, config.getMaxConnections());
-        assertTrue(config.isCorsEnabled());
+        }
     }
 }

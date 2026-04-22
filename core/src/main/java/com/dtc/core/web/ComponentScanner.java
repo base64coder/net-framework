@@ -20,7 +20,7 @@ import com.dtc.annotations.ioc.Repository;
 import com.dtc.annotations.ioc.Service;
 import com.dtc.annotations.web.RestController;
 import com.dtc.api.annotations.NotNull;
-import com.dtc.framework.context.ApplicationContext;
+import com.google.inject.Injector;
 
 /**
  * 组件扫描器
@@ -110,36 +110,26 @@ public class ComponentScanner {
     }
 
     /**
-     * 通过IoC容器扫描并获取组件实例
-     * 扫描@RestController、@Service、@Repository和@Component注解的类
-     * 
-     * @param applicationContext 应用上下文
-     * @param basePackage 基础包名
-     * @return 组件实例映射，键为Bean名称，值为Controller、Service、Repository等
+     * 通过 Guice {@link Injector} 扫描并获取组件实例（@RestController、@Service、@Repository、@Component）。
      */
     @NotNull
-    public static Map<String, Object> scanControllersFromApplicationContext(@NotNull ApplicationContext applicationContext, @NotNull String basePackage) {
+    public static Map<String, Object> scanControllersFromInjector(@NotNull Injector injector, @NotNull String basePackage) {
         Map<String, Object> components = new ConcurrentHashMap<>();
-        
+
         try {
-            // 扫描类
             List<Class<?>> classes = scanClasses(basePackage);
-            
+
             for (Class<?> clazz : classes) {
-                // 检查是否有@RestController、@Service、@Repository或@Component注解
-                // 注意：@Service和@Repository实际上是@Component，所以只需要检查@Component即可
                 if (clazz.isAnnotationPresent(RestController.class) ||
-                    clazz.isAnnotationPresent(Service.class) ||
-                    clazz.isAnnotationPresent(Repository.class) ||
-                    clazz.isAnnotationPresent(Component.class)) {
+                        clazz.isAnnotationPresent(Service.class) ||
+                        clazz.isAnnotationPresent(Repository.class) ||
+                        clazz.isAnnotationPresent(Component.class)) {
                     try {
-                        // 尝试通过IoC容器获取实例
-                        Object instance = applicationContext.getBean(clazz);
+                        Object instance = injector.getInstance(clazz);
                         if (instance != null) {
                             String beanName = toBeanName(clazz.getSimpleName());
                             components.put(beanName, instance);
-                            
-                            // 根据注解类型记录日志
+
                             if (clazz.isAnnotationPresent(RestController.class)) {
                                 log.debug("Found controller: {} -> {}", beanName, clazz.getName());
                             } else if (clazz.isAnnotationPresent(Service.class)) {
@@ -151,15 +141,15 @@ public class ComponentScanner {
                             }
                         }
                     } catch (Exception e) {
-                        log.debug("Failed to get instance of {} from IoC container: {}", clazz.getName(), e.getMessage());
+                        log.debug("Failed to get instance of {} from injector: {}", clazz.getName(), e.getMessage());
                     }
                 }
             }
-            
+
         } catch (Exception e) {
-            log.error("Failed to scan components from ApplicationContext", e);
+            log.error("Failed to scan components from Injector", e);
         }
-        
+
         return components;
     }
 

@@ -275,6 +275,8 @@ public class MqttExtension extends StatisticsAware implements ExtensionMain, Pro
                 .author(getAuthor())
                 .priority(getPriority())
                 .startPriority(getStartPriority())
+                .description("MQTT protocol extension for IoT messaging")
+                .mainClass("com.dtc.mqtt.MqttExtension")
                 .build();
     }
 
@@ -294,6 +296,8 @@ public class MqttExtension extends StatisticsAware implements ExtensionMain, Pro
     public void start() throws Exception {
         if (!started) {
             log.info("Starting MQTT extension...");
+            // 与 extensionStart 一致：Jar 加载路径只走 start()，需完成初始化后 Netty 才能扫描为已启动
+            initializeMqttHandler();
             started = true;
             log.info("MQTT extension started successfully");
         }

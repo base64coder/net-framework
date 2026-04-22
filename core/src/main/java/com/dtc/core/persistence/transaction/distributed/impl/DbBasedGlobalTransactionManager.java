@@ -1,6 +1,7 @@
 package com.dtc.core.persistence.transaction.distributed.impl;
 
 import com.dtc.core.persistence.DataSourceProvider;
+import com.dtc.core.persistence.impl.DataSourceInitializer;
 import com.dtc.core.persistence.transaction.distributed.BranchTransactionCoordinator;
 import com.dtc.core.persistence.transaction.distributed.ClusterGlobalTransactionManager;
 import com.dtc.core.persistence.transaction.distributed.GlobalTransaction;
@@ -26,13 +27,9 @@ import org.slf4j.LoggerFactory;
 public class DbBasedGlobalTransactionManager implements ClusterGlobalTransactionManager {
 
     private static final Logger log = LoggerFactory.getLogger(DbBasedGlobalTransactionManager.class);
-    
-    @Inject
-    private DataSourceProvider dataSourceProvider;
-    
-    // 分支事务协调器（可选，如果为 null 则只处理本地分支）
-    @Inject
-    private jakarta.inject.Provider<BranchTransactionCoordinator> branchCoordinatorProvider;
+
+    private final DataSourceProvider dataSourceProvider;
+    private final jakarta.inject.Provider<BranchTransactionCoordinator> branchCoordinatorProvider;
 
     private static final String TABLE_NAME = "global_transactions";
     private static final String BRANCH_TABLE_NAME = "branch_transactions";
@@ -44,8 +41,21 @@ public class DbBasedGlobalTransactionManager implements ClusterGlobalTransaction
     private static final long PREPARE_TIMEOUT_MS = 30000; // 30秒
     private static final long COMMIT_TIMEOUT_MS = 30000; // 30秒
 
+    /**
+     * 依赖 {@link DataSourceInitializer} 以确保在访问 {@link DataSourceProvider} 前数据源已完成初始化。
+     */
     @Inject
-    public void init() {
+    public DbBasedGlobalTransactionManager(
+            DataSourceInitializer dataSourceInitializer,
+            DataSourceProvider dataSourceProvider,
+            jakarta.inject.Provider<BranchTransactionCoordinator> branchCoordinatorProvider) {
+        Objects.requireNonNull(dataSourceInitializer, "dataSourceInitializer");
+        this.dataSourceProvider = dataSourceProvider;
+        this.branchCoordinatorProvider = branchCoordinatorProvider;
+        initTables();
+    }
+
+    private void initTables() {
         try (Connection conn = dataSourceProvider.getDataSource().getConnection();
              Statement stmt = conn.createStatement()) {
             

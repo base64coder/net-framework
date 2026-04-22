@@ -75,7 +75,8 @@ public class ExtensionDependencyModule extends AbstractModule {
         bind(RequestBodyMethodArgumentResolver.class).in(Singleton.class);
 
         bind(MessageHandlerRegistry.class).in(Singleton.class);
-        bind(MessageHandlerInitializer.class).in(Singleton.class);
+        // 懒加载时没有任何组件依赖 Initializer，@PostConstruct 不会触发；必须急切实例化以完成 scanAndRegister
+        bind(MessageHandlerInitializer.class).asEagerSingleton();
 
         log.info("Extension dependencies configured successfully");
     }

@@ -16,11 +16,11 @@
   - **读写分离** - 支持主从 (`Master-Slave`) 多数据源智能路由，通过 `@Transactional(readOnly=true)` 自动切换。
   - **分布式事务** - 内置轻量级分布式事务管理器，支持跨服务的全局事务协调 (`@DistributedTransactional`)。
 
-- **🏗️ 现代化的 IoC 容器**
+- **🏗️ Guice 与模块化边界**
             
-  - **轻量级注入** - 实现了轻量级依赖注入容器。
-  - **全功能 AOP** - 支持切面编程，轻松实现日志、事务、权限控制。
-  - **生命周期管理** - 完善的 Bean 生命周期和应用事件机制。
+  - **依赖注入** - 使用 **Google Guice** 组装 `core` 与各框架模块；支持 `jakarta.inject`、SPI（`ModuleProvider` / `com.google.inject.Module`）扩展。
+  - **横切与事务** - 事务、响应包装、校验等以 **Guice `bindInterceptor` + AOP Alliance `MethodInterceptor`** 为主（见 `PersistenceModule`、`ValidationModule` 等）。
+  - **HTTP 与 Web 栈解耦** - 内核通过 **`net-api`** 的 **`HttpRequestDispatching`** 派发 HTTP；**`net-netty-servlet`** 提供 `RequestEntity` 与 Servlet API 适配；可选 **`net-http-mvc`** 串联 **`net-web`** 的 `DispatcherServlet`（**`core` 不依赖 `net-web`**）。
 
 - **🌐 全栈协议支持**
 
@@ -30,39 +30,29 @@
 - **🛠️ 开发者友好**
   - **注解驱动** - 使用 `@RestController`, `@GetMapping`, `@PostMapping`, `@Inject`, `@Repository`, `@Transactional` 等注解简化开发。
   - **Web 框架** - 类似 Spring Boot 的注解驱动 Web 开发体验。
-  - **模块化设计** - 清晰的 `api`, `core`, `net-framework` 分层架构。
+  - **模块化设计** - 清晰的 **`framework/net-api`**、`core`、`framework/*` 与 **`extensions/*`** 分层；协议与 SPI 定义见 **`com.dtc.api`**（`net-api` 模块）。
   - **完备的监控** - 内置指标收集 (`Metrics`)、健康检查 (`HealthCheck`) 和系统诊断。
 
 ## 📁 项目结构
 
-**目标架构**（依赖方向：扩展层 → 框架层 → 持久化层 → 核心层；详见 [架构重组设计](docs/ARCHITECTURE_REDESIGN.md)）：
+**目标架构**（依赖方向：扩展 → `framework` / `core`；详见 [架构重组设计](docs/ARCHITECTURE_REDESIGN.md)、**`删除模块.md`**（Guice 迁移与已删除模块））：
 
 ```
-network-service-template/
-├── api/                             # 扩展 API / SPI 定义（协议、消息、集群接口）
-├── core/                            # 核心层：Netty、Disruptor、Metrics、协议注册、集群基础
-├── framework/                       # 框架层（自研 IoC、AOP、Web、持久化）
-│   ├── net-annotations/             # 统一注解（IoC、Web、持久化、AOP）
-│   ├── net-beans/                   # IoC 容器
-│   ├── net-aop/                     # AOP 实现
-│   ├── net-context/                 # 应用上下文、环境、事件
-│   ├── net-web/                     # Web 注解与处理（参数解析、异常处理、响应包装）
-│   ├── net-persistent/              # 持久化（Repository、事务、Dialect、读写分离）
-│   ├── net-expression/              # 表达式等工具
-│   ├── net-api/                     # 扩展 API 实现依赖（与 api 协同）
-│   ├── net-core/                    # 框架核心（生命周期、扩展系统、消息路由等）
-│   └── net-cluster/                 # 集群与 RPC（cluster-common, cluster-rpc, cluster-raft 等）
-├── extensions/                      # 协议扩展实现
-│   ├── http-extension/              # HTTP/REST 协议
-│   ├── mqtt-extension/              # MQTT 协议
-│   ├── websocket-extension/         # WebSocket 协议
-│   ├── tcp-extension/               # TCP 协议
-│   ├── udp-extension/               # UDP 协议
-│   └── custom-extension/            # 自定义协议示例
-└── distribution/                    # 发行包构建
+net-framework/                       # 仓库根（Maven 聚合工程）
+├── core/                            # 核心：Netty、Disruptor、消息队列、Guice 启动模块、HTTP 路由等
+├── framework/
+│   ├── net-annotations/             # 统一注解（Web、持久化、配置等）
+│   ├── net-api/                     # 协议无关 API / SPI（含 HTTP 派发契约 HttpRequestDispatching 等）
+│   ├── net-cluster/                 # 集群与 RPC（cluster-common、cluster-rpc、cluster-raft 等）
+│   ├── net-persistent/              # 持久化（Repository、事务、Dialect 等）
+│   ├── net-netty-servlet/           # RequestEntity ↔ Servlet API 适配（不依赖 net-web）
+│   ├── net-web/                     # Servlet 前端控制器、HandlerMapping/Adapter 等（Guice 装配）
+│   └── net-http-mvc/                # 可选：Servlet MVC 与内核路由串联（ModuleProvider；依赖 net-web）
+├── extensions/                      # 协议扩展（HTTP、MQTT、WebSocket、TCP、UDP、Custom 等）
+└── docs/                            # 架构与流程文档
 ```
 
-**设计原则**：核心层仅包含传输与队列，不依赖框架层；持久化统一由框架层 `net-persistent` 提供；扩展层通过 api 与框架/核心交互。
+**设计原则**：**`core`** 负责运行时与消息主链，**不**再直接依赖 **`net-web`**；需要注解 Servlet MVC 路径时在 classpath 上加入 **`net-http-mvc`**（参见 **`plan.md`** 阶段 A5）。持久化由 **`net-persistent`** 提供；扩展依赖 **`net-api`** / **`core`** 等已声明的模块。
 
 ## 🏗️ 核心架构
 
@@ -72,16 +62,18 @@ network-service-template/
 
 ```mermaid
 graph TD
-    User[用户业务代码] --> Extension[扩展层 (API/SPI)]
-    Extension --> Framework[框架层 (IoC, AOP, Utils, Web)]
-    Framework --> Persistence[持久化层 (JDBC, TX, Dialect)]
-    Persistence --> Core[核心层 (Netty, Disruptor, Metrics)]
+    User[用户业务代码] --> Extension[扩展层 extensions/*]
+    Extension --> Api[net-api 契约与 SPI]
+    Extension --> Core[core 运行时与队列]
+    Api --> Core
+    FrameworkOther[framework: net-persistent / net-web / …] --> Core
+    Extension --> FrameworkOther
 ```
 
-- **核心层**：仅负责网络 IO、Disruptor 消息队列、指标与诊断。
-- **持久化层**：JDBC 封装、事务、多方言、读写分离（由 `framework/net-persistent` 实现）。
-- **框架层**：IoC、AOP、Web 注解与处理、配置与生命周期。
-- **扩展层**：协议扩展 API 定义与各协议实现（HTTP、TCP、UDP 等）。
+- **核心层（`core`）**：Netty、Disruptor、消息消费与协议 Handler、Guice 组装；**默认** HTTP 派发实现仅走路由（`HttpRequestDispatching` 绑定见 `HttpDispatchModuleProvider`）。
+- **持久化（`net-persistent`）**：JDBC、事务、方言等（可被子模块依赖）。
+- **Web（`net-web`）**：Servlet 调度与 MVC 相关类型；**可选集成模块 `net-http-mvc`** 将其与 **`core`** HTTP 路由串联。
+- **扩展层**：各协议 JAR，依赖 **`net-api`** / **`core`** 等；详见各 `extensions/*-extension/pom.xml`。
 
 ### 消息处理流水线
 
@@ -100,6 +92,8 @@ graph TD
 
 - JDK 17+ (推荐 21)
 - Maven 3.8+
+
+**Protobuf / gRPC 代码生成**：父 POM 对齐 **`protobuf-java` / `protoc`** 与 **`grpc-*`**（当前 **gRPC 1.74+**、**Protobuf 4.29.x**）。**`protoc-gen-grpc-java`** 在 1.74 起默认不在存根上生成 **`javax.annotation.Generated`**，而使用 **`@io.grpc.stub.annotations.GrpcGenerated`**；本仓库在 **`protobuf-maven-plugin`** 中仍传入 **`@generated=omit`** 以与旧版插件行为一致。**`core` 不再依赖 `javax.annotation-api`**；若业务代码使用 **`jakarta.annotation.PostConstruct`** 等，由 **`jakarta.annotation-api`** 提供。
 
 ### 2. 构建项目
 
@@ -287,13 +281,13 @@ public class CustomExceptionHandler {
 | **基于 Netty**         | ✅ 已实现   | 核心通信层 (`core/network/netty`) 封装了 Netty，提供了健壮的 NIO 通信基座。                                                      |
 | **高性能 (High Perf)** | ✅ 超预期   | 引入 **LMAX Disruptor** (`core/queue/DisruptorQueue`) 作为核心消息总线，实现了 IO 线程与业务线程的无锁解耦，已实现背压处理机制。 |
 | **持久化与事务**       | ✅ 已实现   | 实现了多方言 JDBC 封装、**读写分离** (`RoutingDataSource`) 和 **分布式事务** (`GlobalTransactionManager`)。                      |
-| **模块化/热插拔**      | ✅ 已实现   | 工程结构清晰，实现了轻量级 IoC 容器和模块化加载机制。                                                                            |
+| **模块化/热插拔**      | ✅ 已实现   | 工程结构清晰；**Guice** 模块化组装 + **SPI**（`ModuleProvider`）扩展。                                                          |
 | **多协议支持**         | ✅ 已实现   | 内置 HTTP, TCP, WebSocket, MQTT, UDP 及 Custom 协议支持。                                                                        |
 | **Web 框架**           | ✅ 已实现   | 注解驱动的 Web 框架，支持 `@RestController`, `@GetMapping`, `@PostMapping` 等注解。                                              |
-| **IoC 容器**           | ✅ 已实现   | 自研 IoC 容器 (`net-framework/net-beans`)，支持依赖注入、AOP、生命周期管理。                                                     |
+| **IoC / 组装**         | ✅ 已迁移   | **Google Guice**（`core/bootstrap/ioc`）；已移除自研 **`net-beans` / `net-context` / `net-aop`** 等（见 **`删除模块.md`**）。        |
 | **异常处理**           | ✅ 已实现   | ✅ 已实现 `@ControllerAdvice` 和 `@ExceptionHandler`，协议无关的统一异常处理。                                                   |
 | **数据验证**           | ✅ 已实现   | ✅ Bean Validation 已完整集成，支持 `@Valid` 和所有验证注解。                                                                    |
-| **AOP 支持**           | ✅ 已实现   | ✅ AspectJ 风格 AOP 注解已完全实现（@Aspect、@Before、@Around 等）。                                                             |
+| **AOP 支持**           | ⚠️ 演进中  | 事务/校验/包装等多以 **AOP Alliance `MethodInterceptor` + Guice** 实现；**AspectJ 风格注解栈**与仓库实际能力请以代码与测试为准。 |
 | **关系映射**           | ✅ 已实现   | ✅ @OneToOne、@OneToMany、@ManyToOne、@ManyToMany 已实现，支持外键和中间表关联。                                                 |
 | **统一实体**           | ✅ 已实现   | ✅ RequestEntity 和 ResponseEntity 已实现，协议无关，支持所有协议扩展。                                                          |
 | **国际化**             | ⚠️ 部分实现 | 已有 `MessageSource` 接口和实现，但需要完善 Web 层集成。                                                                         |
@@ -310,7 +304,8 @@ public class CustomExceptionHandler {
 - ✅ **统一异常处理** - 实现协议无关的 GlobalExceptionHandler，支持 @ControllerAdvice
 - ✅ **统一响应包装** - 实现 ResponseWrapperAdvice，自动包装为 ResponseEntity
 - ✅ **AOP 代理修复** - 修复 ByteBuddy 代理初始化问题
-- ✅ **IoC 容器优化** - 迁移并优化 IoC 容器，增强循环依赖检测
+- ✅ **Guice 迁移** - 自研 IoC/AOP 模块已移除，启动路径统一为 **Guice** + **`GuiceApplicationContext` 门面**（见 **`删除模块.md`**）
+- ✅ **HTTP 与 net-web 解耦** - **`HttpRequestDispatching`**（`net-api`）+ **`net-netty-servlet`** + 可选 **`net-http-mvc`**
 
 ### 已知限制
 
@@ -326,9 +321,9 @@ public class CustomExceptionHandler {
 
 | 功能模块       | 完成度 | 状态说明                                                                                                  |
 | -------------- | ------ | --------------------------------------------------------------------------------------------------------- |
-| **Web 框架**   | 90%    | ✅ 注解驱动、全局异常处理、数据验证已实现，统一实体和响应包装已实现，缺少文件上传和视图模板               |
-| **IoC 容器**   | 95%    | ✅ 已完全统一为单套容器，支持组件扫描、依赖注入、AOP、生命周期管理                                        |
-| **AOP 支持**   | 95%    | ✅ AspectJ 风格 AOP 注解已完全实现（@Aspect、@Before、@Around、@AfterReturning、@AfterThrowing）          |
+| **Web 框架**   | 90%    | ✅ 注解驱动、全局异常处理、数据验证等主要在 **`core` + `net-web`** 路径；缺少文件上传和视图模板；**Servlet MVC 串联**见可选模块 **`net-http-mvc`** |
+| **IoC / 组装** | —      | ✅ **Guice** 为主；**`ApplicationContext`** 为薄门面（`GuiceApplicationContext`）；扩展与扫描逐步 **`Injector`** 化（见 **`plan.md`**） |
+| **AOP 支持**   | —      | ⚠️ **Guice 拦截器 + AOP Alliance** 与校验/事务等已接；**AspectJ 全注解栈**以仓库实际代码为准                                                |
 | **持久化**     | 85%    | ✅ 多方言支持、读写分离、分布式事务已实现，关系映射注解已实现（支持外键和中间表关联）                     |
 | **关系映射**   | 90%    | ✅ @OneToOne、@OneToMany、@ManyToOne、@ManyToMany 已实现，支持 `useForeignKey` 属性（默认使用中间表关联） |
 | **异常处理**   | 95%    | ✅ 全局异常处理已实现（@ControllerAdvice、@ExceptionHandler），协议无关的统一异常处理器已实现             |
@@ -343,8 +338,8 @@ public class CustomExceptionHandler {
 
 | 功能模块       | Spring Framework | Network Service Template | 差距     |
 | -------------- | ---------------- | ------------------------ | -------- |
-| **IoC 容器**   | ⭐⭐⭐⭐⭐       | ⭐⭐⭐⭐                 | 小       |
-| **AOP**        | ⭐⭐⭐⭐⭐       | ⭐⭐⭐⭐⭐               | **无**   |
+| **IoC 容器**   | ⭐⭐⭐⭐⭐       | ⭐⭐⭐⭐（Guice）        | 小       |
+| **AOP**        | ⭐⭐⭐⭐⭐       | ⭐⭐⭐（Guice 拦截器）   | 中       |
 | **Web MVC**    | ⭐⭐⭐⭐⭐       | ⭐⭐⭐⭐                 | 中等     |
 | **数据验证**   | ⭐⭐⭐⭐⭐       | ⭐⭐⭐⭐⭐               | **无**   |
 | **异常处理**   | ⭐⭐⭐⭐⭐       | ⭐⭐⭐⭐⭐               | **无**   |
@@ -354,14 +349,14 @@ public class CustomExceptionHandler {
 
 ### 已实现的核心特性
 
-1. ✅ **AOP 注解支持** - 完整的 AspectJ 风格 AOP，支持 @Aspect、@Before、@Around、@AfterReturning、@AfterThrowing
+1. ⚠️ **AOP** - 以 **Guice + AOP Alliance** 为事实路径；AspectJ 风格注解能力请对照源码与测试
 2. ✅ **关系映射注解** - @OneToOne、@OneToMany、@ManyToOne、@ManyToMany，支持外键和中间表关联（`useForeignKey` 属性）
 3. ✅ **统一实体类** - 协议无关的 RequestEntity 和 ResponseEntity，支持所有协议扩展
 4. ✅ **统一异常处理** - 协议无关的 GlobalExceptionHandler，支持 @ControllerAdvice 和 @ExceptionHandler
 5. ✅ **统一响应包装** - ResponseWrapperAdvice 自动包装为 ResponseEntity
 6. ✅ **Web 框架注解驱动** - @RestController、@GetMapping、@PostMapping 等完整支持
 7. ✅ **数据验证集成** - Bean Validation 完整集成，支持 @Valid 和所有验证注解
-8. ✅ **IoC 容器** - 自研 IoC 容器，支持依赖注入、AOP、生命周期管理
+8. ✅ **Guice 组装** - **`core/bootstrap/ioc`** 模块化 + **`ModuleProvider`** SPI；门面 **`ApplicationContext`**
 9. ✅ **多协议支持** - HTTP、WebSocket、TCP、UDP、MQTT 统一支持
 10. ✅ **高性能架构** - 基于 Disruptor 和 Netty 的高性能设计
 
@@ -371,7 +366,7 @@ public class CustomExceptionHandler {
 2. ⚠️ **视图模板引擎** - 需要支持 Thymeleaf、FreeMarker 等
 3. ⚠️ **测试框架集成** - 需要类似 Spring Boot Test 的测试支持
 4. ⚠️ **分布式事务增强** - 需要实现 2PC 或 Saga 模式
-5. ⚠️ **其他协议扩展** - TCP、UDP、WebSocket、MQTT、Custom 协议扩展待实现
+5. ⚠️ **协议扩展能力** - 各协议扩展目录已存在，能力与测试覆盖仍不均衡（以 **`extensions/*`** 与文档为准）
 6. ⚠️ **安全框架** - 需要集成认证授权框架
 7. ⚠️ **缓存抽象** - 需要提供缓存抽象层
 
@@ -458,6 +453,8 @@ NetworkMessageConsumer (队列消费者)
 
 ## 📚 相关文档
 
+- [**删除模块.md**](删除模块.md) - 已移除的自研 IoC/AOP **Maven 模块**（删除线标注）、Guice 迁移清单与 **`framework` 当前模块**说明
+- [**plan.md**](plan.md) - Guice 迁移后续阶段计划（含阶段 A 完成状态）
 - [架构重组设计](docs/ARCHITECTURE_REDESIGN.md) - 基于 README 核心理念的架构与模块重新规划（分层、依赖、迁移步骤）
 - [编译期 Bean 生成设计](docs/COMPILE_TIME_BEAN_GENERATION.md) - 编译期生成 BeanDefinition 或工厂类、实现 Micronaut 风格零反射 IoC 的设计与最佳实践
 - [DSL 表达式引擎设计](docs/DSL_EXPRESSION_DESIGN.md) - @Value("#{...}") 受限 DSL、编译期验证与代码生成、与实现对照

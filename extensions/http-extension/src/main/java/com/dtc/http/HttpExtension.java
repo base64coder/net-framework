@@ -39,12 +39,13 @@ import com.dtc.core.network.http.middleware.RateLimitMiddleware;
 import com.dtc.core.statistics.StatisticsAware;
 import com.dtc.core.statistics.StatisticsCollector;
 import com.dtc.core.web.ComponentScanConfig;
+import com.dtc.framework.context.GuiceBeans;
 import com.dtc.core.web.IoCBeanProvider;
 import com.dtc.core.web.WebControllerScanner;
 import com.dtc.core.web.argument.HandlerMethodArgumentResolverComposite;
 import com.dtc.core.web.exception.ExceptionHandlerResolver;
 import com.dtc.core.web.validation.ValidationInterceptor;
-import com.dtc.framework.context.ApplicationContext;
+import com.google.inject.Injector;
 
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.http.FullHttpRequest;
@@ -71,7 +72,7 @@ public class HttpExtension extends StatisticsAware implements ExtensionMain, Pro
     private final HttpRouteManager routeManager;
     private final HttpMiddlewareManager middlewareManager;
     private final NetworkMessageQueue messageQueue;
-    private final @Nullable ApplicationContext applicationContext;
+    private final @Nullable Injector injector;
 
     private volatile boolean started = false;
     private volatile boolean enabled = true;
@@ -96,7 +97,7 @@ public class HttpExtension extends StatisticsAware implements ExtensionMain, Pro
                          @NotNull HttpMiddlewareManager middlewareManager,
                          @NotNull NetworkMessageQueue messageQueue,
                          @NotNull StatisticsCollector statisticsCollector,
-                         @Nullable ApplicationContext applicationContext) {
+                         @Nullable Injector injector) {
         super(statisticsCollector);
         this.httpServer = httpServer;
         this.requestHandler = requestHandler;
@@ -104,7 +105,7 @@ public class HttpExtension extends StatisticsAware implements ExtensionMain, Pro
         this.routeManager = routeManager;
         this.middlewareManager = middlewareManager;
         this.messageQueue = messageQueue;
-        this.applicationContext = applicationContext;
+        this.injector = injector;
 
         // 初始化 NetworkExtension 字段
         this.metadata = ExtensionMetadata.builder()
@@ -397,8 +398,8 @@ public class HttpExtension extends StatisticsAware implements ExtensionMain, Pro
     private void initializeMiddleware() {
         log.info("Initializing HTTP middleware...");
 
-        if (applicationContext == null) {
-            log.warn("ApplicationContext is null, cannot load custom middleware implementations");
+        if (injector == null) {
+            log.warn("Injector is null, cannot load custom middleware implementations");
             return;
         }
 
@@ -408,14 +409,14 @@ public class HttpExtension extends StatisticsAware implements ExtensionMain, Pro
         // 尝试从 IoC 容器获取 HttpServiceConfiguration
         try {
             log.info("Attempting to get HttpServiceConfiguration from IoC container...");
-            httpConfig = applicationContext.getBean(HttpServiceConfiguration.class);
-            log.info("Found HttpServiceConfiguration via getBean");
+            httpConfig = injector.getInstance(HttpServiceConfiguration.class);
+            log.info("Found HttpServiceConfiguration via getInstance");
         } catch (Exception e) {
-            log.info("HttpServiceConfiguration not found via getBean ({}), trying getBeansOfType...", e.getClass().getSimpleName());
+            log.info("HttpServiceConfiguration not found via getInstance ({}), trying getBeansOfType...", e.getClass().getSimpleName());
             try {
                 // 尝试使用 getBeansOfType 方法
-                java.util.Map<String, HttpServiceConfiguration> beans = 
-                    applicationContext.getBeansOfType(HttpServiceConfiguration.class);
+                java.util.Map<String, HttpServiceConfiguration> beans =
+                    GuiceBeans.getBeansOfType(injector, HttpServiceConfiguration.class);
                 if (beans != null && !beans.isEmpty()) {
                     httpConfig = beans.values().iterator().next();
                     log.info("Found HttpServiceConfiguration via getBeansOfType");
@@ -540,7 +541,7 @@ public class HttpExtension extends StatisticsAware implements ExtensionMain, Pro
             @NotNull Class<T> middlewareClass, @NotNull String middlewareName) {
         try {
             // 尝试从 IoC 容器获取所有该类型的 Bean
-            java.util.Map<String, T> beans = applicationContext.getBeansOfType(middlewareClass);
+            java.util.Map<String, T> beans = GuiceBeans.getBeansOfType(injector, middlewareClass);
             
             if (beans != null && !beans.isEmpty()) {
                 // 如果找到多个实现，使用第一个（也可以根据优先级选择）
@@ -565,21 +566,21 @@ public class HttpExtension extends StatisticsAware implements ExtensionMain, Pro
      * 扫描并注册注解驱动的控制器
      */
     private void scanAndRegisterControllers() {
-        if (applicationContext != null) {
+        if (injector != null) {
             try {
                 log.info("Scanning for @RestController annotated controllers...");
 
                 // 获取参数解析器
                 HandlerMethodArgumentResolverComposite argumentResolver =
-                        applicationContext.getBean(HandlerMethodArgumentResolverComposite.class);
+                        injector.getInstance(HandlerMethodArgumentResolverComposite.class);
 
                 // 从 @ComponentScan 注解获取扫描包配置
-                ComponentScanConfig scanConfig = 
-                    new ComponentScanConfig(applicationContext);
+                ComponentScanConfig scanConfig =
+                    new ComponentScanConfig(injector);
                 List<String> basePackages = scanConfig.getBasePackages();
-                
+
                 // 创建Bean提供者（自动从 @ComponentScan 配置）
-                IoCBeanProvider beanProvider = new IoCBeanProvider(applicationContext);
+                IoCBeanProvider beanProvider = new IoCBeanProvider(injector);
 
                 // 创建异常处理解析器
                 ExceptionHandlerResolver exceptionHandlerResolver =
@@ -614,8 +615,8 @@ public class HttpExtension extends StatisticsAware implements ExtensionMain, Pro
                 log.debug("Controller scanning error details", e);
             }
         } else {
-            log.info("ApplicationContext not available, skipping annotation-driven controller scanning");
-            log.info("Tip: To enable controller scanning, ensure ApplicationContext is available via dependency injection");
+            log.info("Injector not available, skipping annotation-driven controller scanning");
+            log.info("Tip: To enable controller scanning, ensure Injector is available via dependency injection");
         }
     }
 

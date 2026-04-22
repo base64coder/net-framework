@@ -22,8 +22,9 @@
         <maven.compiler.source>21</maven.compiler.source>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-        <protobuf.version>3.25.1</protobuf.version>
-        <grpc.version>1.60.0</grpc.version>
+        <!-- gRPC 1.74+：protoc-gen-grpc-java 默认不再生成 javax.annotation.Generated（见 grpc-java release notes） -->
+        <protobuf.version>4.29.3</protobuf.version>
+        <grpc.version>1.74.0</grpc.version>
         <netty.version>4.2.8.Final</netty.version>
         <jackson.version>2.16.1</jackson.version>
         <disruptor.version>3.4.4</disruptor.version>
@@ -67,6 +68,16 @@
             <dependency>
                 <groupId>com.dtc</groupId>
                 <artifactId>net-web</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.dtc</groupId>
+                <artifactId>net-netty-servlet</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.dtc</groupId>
+                <artifactId>net-http-mvc</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

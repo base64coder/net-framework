@@ -3,7 +3,8 @@ package com.dtc.core.network;
 import com.dtc.api.annotations.NotNull;
 import com.dtc.core.network.http.HttpRequestExtension;
 import com.dtc.core.network.http.HttpResponseExtension;
-import com.dtc.framework.context.ApplicationContext;
+import com.google.inject.Injector;
+
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import org.slf4j.Logger;
@@ -22,14 +23,14 @@ public class ProtocolExtensionInitializer {
     private static final Logger log = LoggerFactory.getLogger(ProtocolExtensionInitializer.class);
     
     private final ProtocolExtensionRegistry registry;
-    private final ApplicationContext applicationContext;
-    
+    private final Injector injector;
+
     @Inject
     public ProtocolExtensionInitializer(
             @NotNull ProtocolExtensionRegistry registry,
-            @NotNull ApplicationContext applicationContext) {
+            @NotNull Injector injector) {
         this.registry = registry;
-        this.applicationContext = applicationContext;
+        this.injector = injector;
         // 自动初始化（在构造函数中调用，因为注册为 asEagerSingleton）
         initialize();
     }
@@ -42,8 +43,8 @@ public class ProtocolExtensionInitializer {
         
         // 注册 HTTP 扩展
         try {
-            HttpRequestExtension httpRequestExtension = applicationContext.getBean(HttpRequestExtension.class);
-            HttpResponseExtension httpResponseExtension = applicationContext.getBean(HttpResponseExtension.class);
+            HttpRequestExtension httpRequestExtension = injector.getInstance(HttpRequestExtension.class);
+            HttpResponseExtension httpResponseExtension = injector.getInstance(HttpResponseExtension.class);
             registry.registerRequestExtension(httpRequestExtension);
             registry.registerResponseExtension(httpResponseExtension);
             log.info("✅ Registered HTTP protocol extensions");

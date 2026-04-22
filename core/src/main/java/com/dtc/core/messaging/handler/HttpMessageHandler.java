@@ -4,9 +4,9 @@ import java.util.HashMap;
 import java.util.Map;
 
 import com.dtc.api.annotations.NotNull;
+import com.dtc.api.http.HttpRequestDispatching;
 import com.dtc.core.network.RequestEntity;
 import com.dtc.core.network.ResponseEntity;
-import com.dtc.core.network.http.HttpRequestHandler;
 import com.dtc.core.messaging.NetworkMessageEvent;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.http.FullHttpRequest;
@@ -30,11 +30,12 @@ public class HttpMessageHandler {
 
     private static final Logger log = LoggerFactory.getLogger(HttpMessageHandler.class);
 
-    private final HttpRequestHandler requestHandler;
+    private final HttpRequestDispatching<RequestEntity<String>, ResponseEntity<String>> requestDispatching;
 
     @Inject
-    public HttpMessageHandler(@NotNull HttpRequestHandler requestHandler) {
-        this.requestHandler = requestHandler;
+    public HttpMessageHandler(
+            @NotNull HttpRequestDispatching<RequestEntity<String>, ResponseEntity<String>> requestDispatching) {
+        this.requestDispatching = requestDispatching;
     }
 
     /**
@@ -59,8 +60,8 @@ public class HttpMessageHandler {
                         methodStr, requestEntity.getPath());
 
                 // 使用HttpRequestHandler处理请求，通过路由管理器进行路由分发
-                log.debug("🔄 Calling requestHandler.handleRequest");
-                ResponseEntity<String> responseEntity = requestHandler.handleRequest(requestEntity);
+                log.debug("🔄 Calling HTTP request dispatching");
+                ResponseEntity<String> responseEntity = requestDispatching.dispatch(requestEntity);
                 log.debug("✅ Request handler returned response");
 
                 // 发送响应 - 将ResponseEntity转换回Netty的FullHttpResponse

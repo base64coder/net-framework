@@ -1,7 +1,7 @@
 package com.dtc.http.config;
 
 import com.dtc.annotations.context.ComponentScan;
-import com.dtc.framework.beans.annotation.Configuration;
+import com.dtc.framework.annotations.Configuration;
 import jakarta.inject.Singleton;
 
 /**

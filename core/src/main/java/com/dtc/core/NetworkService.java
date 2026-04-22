@@ -11,6 +11,8 @@ import com.dtc.core.extensions.ExtensionManager;
 import com.dtc.core.messaging.NetworkMessageHandler;
 import com.dtc.core.messaging.NetworkMessageQueue;
 import com.dtc.framework.context.ApplicationContext;
+import com.dtc.framework.context.GuiceApplicationContext;
+import com.google.inject.Injector;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -32,7 +34,7 @@ public class NetworkService {
     private final @NotNull ExtensionBootstrap extensionBootstrap;
     private final @NotNull NetworkServiceLauncher networkLauncher;
     private final @NotNull ExtensionManager extensionManager;
-    private final @NotNull ApplicationContext applicationContext;
+    private final @NotNull Injector injector;
     private final @NotNull ServerStatusDisplay statusDisplay;
     private final @NotNull NetworkMessageQueue messageQueue;
     private final @NotNull NetworkMessageHandler messageHandler;
@@ -44,17 +46,20 @@ public class NetworkService {
         this.configuration = config;
 
         // 使用分层设计初始化依赖注入容器
-        this.applicationContext = IoCContainerFactory.bootstrapInjector(configuration);
-        if (applicationContext == null) {
+        com.dtc.framework.context.ApplicationContext ctx = IoCContainerFactory.bootstrapInjector(configuration);
+        if (ctx == null) {
             throw new RuntimeException("Failed to initialize dependency injection container");
         }
+        if (!(ctx instanceof GuiceApplicationContext gac)) {
+            throw new RuntimeException("Expected GuiceApplicationContext");
+        }
+        this.injector = gac.getInjector();
 
-        // 获取核心组件
-        this.extensionBootstrap = applicationContext.getBean(ExtensionBootstrap.class);
-        this.networkLauncher = applicationContext.getBean(NetworkServiceLauncher.class);
-        this.extensionManager = applicationContext.getBean(ExtensionManager.class);
-        this.messageQueue = applicationContext.getBean(NetworkMessageQueue.class);
-        this.messageHandler = applicationContext.getBean(NetworkMessageHandler.class);
+        this.extensionBootstrap = injector.getInstance(ExtensionBootstrap.class);
+        this.networkLauncher = injector.getInstance(NetworkServiceLauncher.class);
+        this.extensionManager = injector.getInstance(ExtensionManager.class);
+        this.messageQueue = injector.getInstance(NetworkMessageQueue.class);
+        this.messageHandler = injector.getInstance(NetworkMessageHandler.class);
         this.statusDisplay = new ServerStatusDisplay(configuration);
     }
 
@@ -128,13 +133,11 @@ public class NetworkService {
     }
 
     /**
-     * 获取依赖注入容器
-     * 
-     * @return 注入容器
+     * 获取 Guice 注入器。
      */
     @NotNull
-    public ApplicationContext getApplicationContext() {
-        return applicationContext;
+    public Injector getInjector() {
+        return injector;
     }
 
     /**

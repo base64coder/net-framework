@@ -1,17 +1,50 @@
 package com.dtc.core.bootstrap.config;
 
-import org.junit.jupiter.api.Disabled;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 原测试依赖自研容器的 {@code @Value} 绑定；迁移 Guice 后需另行实现配置绑定策略。
+ * {@code @Value("${...}")} 等价能力：{@link ConfigurationExpressions} + Guice {@code @Provides} 显式绑定。
  */
-@Disabled("自研容器 @Value 绑定已移除；待基于 Guice 的配置扩展或显式绑定后再启用")
 class ValueInjectionTest {
 
     @Test
-    @DisplayName("占位：待 Guice 化 @Value 后恢复")
-    void placeholder() {
+    @DisplayName("从 YAML 解析占位符（与 profile 装载顺序一致）")
+    void resolvesPlaceholderFromYaml() {
+        String previousProfile = System.getProperty("app.profile");
+        try {
+            System.setProperty("app.profile", "dev");
+            ServerConfiguration serverConfiguration = ServerConfiguration.builder()
+                    .serverName("test-server")
+                    .configFolder("target/test-config-nonexistent-xyz")
+                    .build();
+            ConfigurationService cs = new ConfigurationService(serverConfiguration, true);
+
+            assertEquals("network-service",
+                    ConfigurationExpressions.resolveRequiredString(cs, "${app.name}"));
+            assertEquals(8081, ConfigurationExpressions.resolveInt(cs, "${server.port:0}"));
+        } finally {
+            if (previousProfile == null) {
+                System.clearProperty("app.profile");
+            } else {
+                System.setProperty("app.profile", previousProfile);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("占位符默认值与 setConfiguration 覆盖")
+    void placeholderDefaultAndExplicitKey() {
+        ServerConfiguration serverConfiguration = ServerConfiguration.builder()
+                .serverName("unit")
+                .configFolder("target/absent")
+                .build();
+        ConfigurationService cs = new ConfigurationService(serverConfiguration, false);
+        cs.setConfiguration("my.key", "v1");
+
+        assertEquals("v1", ConfigurationExpressions.resolvePlaceholder(cs, "${my.key}"));
+        assertEquals("fallback", ConfigurationExpressions.resolvePlaceholder(cs, "${missing:fallback}"));
     }
 }

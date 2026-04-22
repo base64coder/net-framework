@@ -1,7 +1,9 @@
 package com.dtc.core.messaging.handler;
 
+import com.dtc.api.http.HttpRequestDispatching;
 import com.dtc.core.messaging.NetworkMessageEvent;
-import com.dtc.core.network.http.HttpRequestHandler;
+import com.dtc.core.network.RequestEntity;
+import com.dtc.core.network.ResponseEntity;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,7 +20,8 @@ import static org.mockito.Mockito.*;
 public class HttpMessageHandlerTest {
 
     @Mock
-    private HttpRequestHandler mockRequestHandler;
+    @SuppressWarnings("unchecked")
+    private HttpRequestDispatching<RequestEntity<String>, ResponseEntity<String>> mockDispatching;
 
     private HttpMessageHandler httpMessageHandler;
     private AutoCloseable mocks;
@@ -26,7 +29,7 @@ public class HttpMessageHandlerTest {
     @BeforeEach
     void setUp() {
         mocks = MockitoAnnotations.openMocks(this);
-        httpMessageHandler = new HttpMessageHandler(mockRequestHandler);
+        httpMessageHandler = new HttpMessageHandler(mockDispatching);
     }
 
     @Test

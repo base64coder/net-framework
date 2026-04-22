@@ -14,16 +14,23 @@ import java.util.concurrent.CompletionException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.dtc.api.MessageHandler;
+import com.dtc.api.ProtocolExtension;
 import com.dtc.api.annotations.NotNull;
+import com.dtc.api.annotations.Nullable;
 import com.dtc.core.extensions.model.ExtensionEvent;
 import com.dtc.core.extensions.model.ExtensionMetadata;
 import com.dtc.core.network.custom.CustomCodecFactory;
 import com.dtc.core.network.custom.CustomConnectionManager;
 import com.dtc.core.network.custom.CustomServer;
-import com.dtc.framework.context.ApplicationContext;
+import com.google.inject.Injector;
+
+import io.netty.channel.ChannelHandlerContext;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
+
+import java.lang.reflect.Method;
 
 /**
  * 扩展生命周期处理器
@@ -40,17 +47,17 @@ public class ExtensionLifecycleHandler {
     private final ExtensionManager extensionManager;
     private final ExtensionShutdownManager shutdownManager;
     private final ExtensionCreationManager creationManager;
-    private final ApplicationContext applicationContext;
+    private final Injector injector;
 
     @Inject
     public ExtensionLifecycleHandler(@NotNull ExtensionManager extensionManager,
             @NotNull ExtensionShutdownManager shutdownManager,
             @NotNull ExtensionCreationManager creationManager,
-            @NotNull ApplicationContext applicationContext) {
+            @NotNull Injector injector) {
         this.extensionManager = extensionManager;
         this.shutdownManager = shutdownManager;
         this.creationManager = creationManager;
-        this.applicationContext = applicationContext;
+        this.injector = injector;
     }
 
     public CompletableFuture<Void> handleExtensionEvents(@NotNull Collection<ExtensionEvent> events) {
@@ -793,17 +800,30 @@ public class ExtensionLifecycleHandler {
      * NetworkExtension 代理实现
      * 使用反射调用扩展实例的方法，解决类加载器隔离问题
      */
-    private static class NetworkExtensionProxy implements NetworkExtension {
+    private static class NetworkExtensionProxy implements NetworkExtension, ProtocolExtension {
         private final Object extensionInstance;
         private final String extensionId;
         private final ClassLoader extensionClassLoader;
-        
-        public NetworkExtensionProxy(@NotNull Object extensionInstance, 
-                                    @NotNull String extensionId,
-                                    @NotNull ClassLoader extensionClassLoader) {
+        /** 扩展主类是否实现 ProtocolExtension（跨 ClassLoader 时 instanceof 不可靠，故单独检测） */
+        private final boolean protocolCapable;
+
+        public NetworkExtensionProxy(@NotNull Object extensionInstance,
+                @NotNull String extensionId,
+                @NotNull ClassLoader extensionClassLoader) {
             this.extensionInstance = extensionInstance;
             this.extensionId = extensionId;
             this.extensionClassLoader = extensionClassLoader;
+            this.protocolCapable = delegateImplementsProtocolExtension(extensionInstance, extensionClassLoader);
+        }
+
+        private static boolean delegateImplementsProtocolExtension(@NotNull Object delegate,
+                @NotNull ClassLoader extensionClassLoader) {
+            try {
+                Class<?> iface = Class.forName(ProtocolExtension.class.getName(), false, extensionClassLoader);
+                return iface.isAssignableFrom(delegate.getClass());
+            } catch (ClassNotFoundException | LinkageError e) {
+                return ProtocolExtension.class.isAssignableFrom(delegate.getClass());
+            }
         }
         
         @Override
@@ -924,7 +944,129 @@ public class ExtensionLifecycleHandler {
         public void cleanup(boolean disable) {
             invokeMethod("cleanup", void.class, null, disable);
         }
-        
+
+        // ========== ProtocolExtension（委托扩展类加载器中的真实实例）==========
+
+        @Override
+        public @NotNull String getProtocolName() {
+            if (!protocolCapable) {
+                return "";
+            }
+            String v = invokeProtocolString("getProtocolName");
+            return v != null ? v : "";
+        }
+
+        @Override
+        public @NotNull String getProtocolVersion() {
+            if (!protocolCapable) {
+                return "";
+            }
+            String v = invokeProtocolString("getProtocolVersion");
+            return v != null ? v : "";
+        }
+
+        @Override
+        public int getDefaultPort() {
+            if (!protocolCapable) {
+                return 0;
+            }
+            Integer v = invokeProtocolNumber("getDefaultPort");
+            return v != null ? v : 0;
+        }
+
+        @Override
+        public void onConnect(@NotNull ChannelHandlerContext ctx, @NotNull String clientId) {
+            if (!protocolCapable) {
+                return;
+            }
+            invokeProtocolVoid("onConnect", ChannelHandlerContext.class, String.class, ctx, clientId);
+        }
+
+        @Override
+        public void onDisconnect(@NotNull ChannelHandlerContext ctx, @NotNull String clientId) {
+            if (!protocolCapable) {
+                return;
+            }
+            invokeProtocolVoid("onDisconnect", ChannelHandlerContext.class, String.class, ctx, clientId);
+        }
+
+        @Override
+        public void onMessage(@NotNull ChannelHandlerContext ctx, @NotNull Object message) {
+            if (!protocolCapable) {
+                return;
+            }
+            invokeProtocolVoid("onMessage", ChannelHandlerContext.class, Object.class, ctx, message);
+        }
+
+        @Override
+        public void onException(@NotNull ChannelHandlerContext ctx, @NotNull Throwable cause) {
+            if (!protocolCapable) {
+                return;
+            }
+            invokeProtocolVoid("onException", ChannelHandlerContext.class, Throwable.class, ctx, cause);
+        }
+
+        @Override
+        public MessageHandler getMessageHandler() {
+            if (!protocolCapable) {
+                return null;
+            }
+            try {
+                Method m = extensionInstance.getClass().getMethod("getMessageHandler");
+                m.setAccessible(true);
+                Object r = m.invoke(extensionInstance);
+                if (r == null) {
+                    return null;
+                }
+                if (r instanceof MessageHandler mh) {
+                    return mh;
+                }
+            } catch (ReflectiveOperationException e) {
+                LoggerFactory.getLogger(NetworkExtensionProxy.class).debug("getMessageHandler: {}", e.toString());
+            }
+            return null;
+        }
+
+        private @Nullable String invokeProtocolString(@NotNull String methodName) {
+            try {
+                Method m = extensionInstance.getClass().getMethod(methodName);
+                m.setAccessible(true);
+                Object r = m.invoke(extensionInstance);
+                return r != null ? String.valueOf(r) : null;
+            } catch (ReflectiveOperationException e) {
+                return null;
+            }
+        }
+
+        private @Nullable Integer invokeProtocolNumber(@NotNull String methodName) {
+            try {
+                Method m = extensionInstance.getClass().getMethod(methodName);
+                m.setAccessible(true);
+                Object r = m.invoke(extensionInstance);
+                if (r instanceof Integer i) {
+                    return i;
+                }
+                if (r instanceof Number n) {
+                    return n.intValue();
+                }
+            } catch (ReflectiveOperationException e) {
+                return null;
+            }
+            return null;
+        }
+
+        private void invokeProtocolVoid(@NotNull String methodName, @NotNull Class<?> p1, @NotNull Class<?> p2,
+                @Nullable Object a1, @Nullable Object a2) {
+            try {
+                Method m = extensionInstance.getClass().getMethod(methodName, p1, p2);
+                m.setAccessible(true);
+                m.invoke(extensionInstance, a1, a2);
+            } catch (ReflectiveOperationException e) {
+                LoggerFactory.getLogger(NetworkExtensionProxy.class).warn("Protocol delegate {} failed: {}",
+                        methodName, e.toString());
+            }
+        }
+
         /**
          * 使用反射调用扩展实例的方法
          */
@@ -1019,18 +1161,18 @@ public class ExtensionLifecycleHandler {
         try {
             log.info("🔍 Attempting to get HTTP extension dependencies from IoC container...");
 
-            // 从 IoC 容器中获取依赖，通过 ApplicationContext
+            // 从 Guice Injector 获取依赖
             Object[] dependencies = new Object[8];
 
             try {
-                dependencies[0] = applicationContext.getBean(com.dtc.core.network.http.HttpServer.class);
-                dependencies[1] = applicationContext.getBean(com.dtc.core.network.http.HttpRequestHandler.class);
-                dependencies[2] = applicationContext.getBean(com.dtc.core.network.http.HttpResponseHandler.class);
-                dependencies[3] = applicationContext.getBean(com.dtc.core.network.http.HttpRouteManager.class);
-                dependencies[4] = applicationContext.getBean(com.dtc.core.network.http.HttpMiddlewareManager.class);
-                dependencies[5] = applicationContext.getBean(com.dtc.core.messaging.NetworkMessageQueue.class);
-                dependencies[6] = applicationContext.getBean(com.dtc.core.statistics.StatisticsCollector.class);
-                dependencies[7] = applicationContext; // 传递 ApplicationContext 给扩展以便扩展可以获取其他依赖
+                dependencies[0] = injector.getInstance(com.dtc.core.network.http.HttpServer.class);
+                dependencies[1] = injector.getInstance(com.dtc.core.network.http.HttpRequestHandler.class);
+                dependencies[2] = injector.getInstance(com.dtc.core.network.http.HttpResponseHandler.class);
+                dependencies[3] = injector.getInstance(com.dtc.core.network.http.HttpRouteManager.class);
+                dependencies[4] = injector.getInstance(com.dtc.core.network.http.HttpMiddlewareManager.class);
+                dependencies[5] = injector.getInstance(com.dtc.core.messaging.NetworkMessageQueue.class);
+                dependencies[6] = injector.getInstance(com.dtc.core.statistics.StatisticsCollector.class);
+                dependencies[7] = injector; // 传递 Injector 给扩展以便获取其他依赖
 
                 log.info("✅ Successfully obtained {} HTTP extension dependencies from IoC container",
                         dependencies.length);
@@ -1060,11 +1202,11 @@ public class ExtensionLifecycleHandler {
             Object[] dependencies = new Object[5];
 
             try {
-                dependencies[0] = applicationContext.getBean(com.dtc.core.network.mqtt.MqttServer.class);
-                dependencies[1] = applicationContext.getBean(com.dtc.core.network.mqtt.MqttMessageHelper.class);
-                dependencies[2] = applicationContext.getBean(com.dtc.core.network.mqtt.MqttConnectionManager.class);
-                dependencies[3] = applicationContext.getBean(com.dtc.core.messaging.NetworkMessageQueue.class);
-                dependencies[4] = applicationContext.getBean(com.dtc.core.statistics.StatisticsCollector.class);
+                dependencies[0] = injector.getInstance(com.dtc.core.network.mqtt.MqttServer.class);
+                dependencies[1] = injector.getInstance(com.dtc.core.network.mqtt.MqttMessageHelper.class);
+                dependencies[2] = injector.getInstance(com.dtc.core.network.mqtt.MqttConnectionManager.class);
+                dependencies[3] = injector.getInstance(com.dtc.core.messaging.NetworkMessageQueue.class);
+                dependencies[4] = injector.getInstance(com.dtc.core.statistics.StatisticsCollector.class);
 
                 log.info("✅ Successfully obtained {} MQTT extension dependencies from IoC container",
                         dependencies.length);
@@ -1094,12 +1236,12 @@ public class ExtensionLifecycleHandler {
             Object[] dependencies = new Object[6];
 
             try {
-                dependencies[0] = applicationContext.getBean(com.dtc.core.network.tcp.TcpServer.class);
-                dependencies[1] = applicationContext.getBean(com.dtc.core.network.tcp.TcpMessageHelper.class);
-                dependencies[2] = applicationContext.getBean(com.dtc.core.network.tcp.TcpConnectionManager.class);
-                dependencies[3] = applicationContext.getBean(com.dtc.core.network.tcp.TcpProtocolHandler.class);
-                dependencies[4] = applicationContext.getBean(com.dtc.core.messaging.NetworkMessageQueue.class);
-                dependencies[5] = applicationContext.getBean(com.dtc.core.statistics.StatisticsCollector.class);
+                dependencies[0] = injector.getInstance(com.dtc.core.network.tcp.TcpServer.class);
+                dependencies[1] = injector.getInstance(com.dtc.core.network.tcp.TcpMessageHelper.class);
+                dependencies[2] = injector.getInstance(com.dtc.core.network.tcp.TcpConnectionManager.class);
+                dependencies[3] = injector.getInstance(com.dtc.core.network.tcp.TcpProtocolHandler.class);
+                dependencies[4] = injector.getInstance(com.dtc.core.messaging.NetworkMessageQueue.class);
+                dependencies[5] = injector.getInstance(com.dtc.core.statistics.StatisticsCollector.class);
 
                 log.info("✅ Successfully obtained {} TCP extension dependencies from IoC container",
                         dependencies.length);
@@ -1129,11 +1271,11 @@ public class ExtensionLifecycleHandler {
             Object[] dependencies = new Object[5];
 
             try {
-                dependencies[0] = applicationContext.getBean(com.dtc.core.network.websocket.WebSocketServer.class);
-                dependencies[1] = applicationContext.getBean(com.dtc.core.network.websocket.WebSocketMessageHelper.class);
-                dependencies[2] = applicationContext.getBean(com.dtc.core.network.websocket.WebSocketConnectionManager.class);
-                dependencies[3] = applicationContext.getBean(com.dtc.core.messaging.NetworkMessageQueue.class);
-                dependencies[4] = applicationContext.getBean(com.dtc.core.statistics.StatisticsCollector.class);
+                dependencies[0] = injector.getInstance(com.dtc.core.network.websocket.WebSocketServer.class);
+                dependencies[1] = injector.getInstance(com.dtc.core.network.websocket.WebSocketMessageHelper.class);
+                dependencies[2] = injector.getInstance(com.dtc.core.network.websocket.WebSocketConnectionManager.class);
+                dependencies[3] = injector.getInstance(com.dtc.core.messaging.NetworkMessageQueue.class);
+                dependencies[4] = injector.getInstance(com.dtc.core.statistics.StatisticsCollector.class);
 
                 log.info("✅ Successfully obtained {} WebSocket extension dependencies from IoC container",
                         dependencies.length);
@@ -1163,11 +1305,11 @@ public class ExtensionLifecycleHandler {
             Object[] dependencies = new Object[5];
 
             try {
-                dependencies[0] = applicationContext.getBean(com.dtc.core.messaging.handler.UdpMessageHandler.class);
-                dependencies[1] = applicationContext.getBean(com.dtc.core.network.udp.UdpMessageHelper.class);
-                dependencies[2] = applicationContext.getBean(com.dtc.core.network.udp.UdpProtocolHandler.class);
-                dependencies[3] = applicationContext.getBean(com.dtc.core.messaging.NetworkMessageQueue.class);
-                dependencies[4] = applicationContext.getBean(com.dtc.core.statistics.StatisticsCollector.class);
+                dependencies[0] = injector.getInstance(com.dtc.core.messaging.handler.UdpMessageHandler.class);
+                dependencies[1] = injector.getInstance(com.dtc.core.network.udp.UdpMessageHelper.class);
+                dependencies[2] = injector.getInstance(com.dtc.core.network.udp.UdpProtocolHandler.class);
+                dependencies[3] = injector.getInstance(com.dtc.core.messaging.NetworkMessageQueue.class);
+                dependencies[4] = injector.getInstance(com.dtc.core.statistics.StatisticsCollector.class);
 
                 log.info("✅ Successfully obtained {} UDP extension dependencies from IoC container",
                         dependencies.length);
@@ -1197,12 +1339,12 @@ public class ExtensionLifecycleHandler {
             Object[] dependencies = new Object[6];
 
             try {
-                dependencies[0] = applicationContext.getBean(CustomServer.class);
-                dependencies[1] = applicationContext.getBean(com.dtc.core.network.custom.CustomMessageHelper.class);
-                dependencies[2] = applicationContext.getBean(CustomConnectionManager.class);
-                dependencies[3] = applicationContext.getBean(CustomCodecFactory.class);
-                dependencies[4] = applicationContext.getBean(com.dtc.core.messaging.NetworkMessageQueue.class);
-                dependencies[5] = applicationContext.getBean(com.dtc.core.statistics.StatisticsCollector.class);
+                dependencies[0] = injector.getInstance(CustomServer.class);
+                dependencies[1] = injector.getInstance(com.dtc.core.network.custom.CustomMessageHelper.class);
+                dependencies[2] = injector.getInstance(CustomConnectionManager.class);
+                dependencies[3] = injector.getInstance(CustomCodecFactory.class);
+                dependencies[4] = injector.getInstance(com.dtc.core.messaging.NetworkMessageQueue.class);
+                dependencies[5] = injector.getInstance(com.dtc.core.statistics.StatisticsCollector.class);
 
                 log.info("✅ Successfully obtained {} Custom extension dependencies from IoC container",
                         dependencies.length);

@@ -8,26 +8,21 @@ import com.dtc.core.extensions.NetworkExtension;
 import com.dtc.core.messaging.NetworkMessageHandler;
 import com.dtc.core.network.netty.codec.CodecFactory;
 import com.dtc.core.network.netty.PipelineConfigurer;
+import io.netty.bootstrap.Bootstrap;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.*;
 import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.channel.socket.DatagramPacket;
 import io.netty.channel.socket.SocketChannel;
+import io.netty.channel.socket.nio.NioDatagramChannel;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
-import io.netty.handler.codec.LengthFieldBasedFrameDecoder;
-import io.netty.handler.codec.LengthFieldPrepender;
-import io.netty.handler.codec.http.HttpObjectAggregator;
-import io.netty.handler.codec.http.HttpServerCodec;
 import io.netty.handler.logging.LogLevel;
 import io.netty.handler.logging.LoggingHandler;
-import io.netty.handler.stream.ChunkedWriteHandler;
-import io.netty.handler.timeout.ReadTimeoutHandler;
-import io.netty.handler.timeout.WriteTimeoutHandler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -90,12 +85,15 @@ public class NettyServer {
                 log.info("🔍 Found {} protocol extensions", protocolExtensions.size());
 
                 if (protocolExtensions.isEmpty()) {
-                    log.warn("⚠️  No protocol extensions found, starting default server on port 9090");
-                    startDefaultServer();
+                    log.warn("⚠️  No enabled+started protocol extensions found; no protocol ports will be bound.");
                 } else {
-                    // 为每个协议扩展启动对应的服务器
+                    // 仅为已加载且已启动的协议扩展绑定端口（TCP 与 UDP 分流）
                     for (ProtocolExtension extension : protocolExtensions) {
-                        startProtocolServer(extension);
+                        if (isUdpProtocol(extension)) {
+                            startUdpServer(extension);
+                        } else {
+                            startProtocolServer(extension);
+                        }
                     }
                 }
 
@@ -187,18 +185,27 @@ public class NettyServer {
         List<ProtocolExtension> protocolExtensions = new ArrayList<>();
 
         for (NetworkExtension extension : extensions.values()) {
-            if (extension.isEnabled() && extension.isStarted()) {
-                // 检查扩展是否实现了 ProtocolExtension 接口
-                if (extension instanceof ProtocolExtension) {
-                    protocolExtensions.add((ProtocolExtension) extension);
-                    log.info("🔍 Found protocol extension: {} on port {}",
-                            ((ProtocolExtension) extension).getProtocolName(),
-                            ((ProtocolExtension) extension).getDefaultPort());
-                }
+            if (!extension.isEnabled() || !extension.isStarted()) {
+                continue;
             }
+            if (!(extension instanceof ProtocolExtension protocolExtension)) {
+                continue;
+            }
+            int port = protocolExtension.getDefaultPort();
+            String name = protocolExtension.getProtocolName();
+            if (port <= 0 || name == null || name.isBlank()) {
+                log.debug("Skip protocol extension with invalid port/name: {} {}", name, port);
+                continue;
+            }
+            protocolExtensions.add(protocolExtension);
+            log.info("🔍 Found protocol extension: {} on port {}", name, port);
         }
 
         return protocolExtensions;
+    }
+
+    private static boolean isUdpProtocol(@NotNull ProtocolExtension extension) {
+        return "udp".equalsIgnoreCase(extension.getProtocolName());
     }
 
     /**
@@ -230,6 +237,48 @@ public class NettyServer {
         }
 
         startServerOnPort(port, extension);
+    }
+
+    /**
+     * 在指定端口启动 UDP 服务器（DatagramChannel）
+     */
+    private void startUdpServer(@NotNull ProtocolExtension extension) throws Exception {
+        int port = extension.getDefaultPort();
+        log.info("🚀 Starting UDP server on port {} ({})", port, extension.getProtocolName());
+
+        if (serverChannels.containsKey(port)) {
+            log.warn("⚠️  Port {} is already in use, skipping UDP", port);
+            return;
+        }
+
+        Bootstrap bootstrap = new Bootstrap();
+        bootstrap.group(workerGroup)
+                .channel(NioDatagramChannel.class)
+                .option(ChannelOption.SO_REUSEADDR, true)
+                .handler(new ChannelInitializer<NioDatagramChannel>() {
+                    @Override
+                    protected void initChannel(@NotNull NioDatagramChannel ch) {
+                        ch.pipeline().addLast("udpInbound", new SimpleChannelInboundHandler<DatagramPacket>(true) {
+                            @Override
+                            protected void channelRead0(@NotNull ChannelHandlerContext ctx,
+                                    @NotNull DatagramPacket msg) {
+                                extension.onMessage(ctx, msg);
+                            }
+
+                            @Override
+                            public void exceptionCaught(@NotNull ChannelHandlerContext ctx,
+                                    @NotNull Throwable cause) {
+                                extension.onException(ctx, cause);
+                            }
+                        });
+                    }
+                });
+
+        ChannelFuture future = bootstrap.bind(port).sync();
+        Channel channel = future.channel();
+        serverChannels.put(port, channel);
+        portExtensions.put(port, extension);
+        log.info("✅ UDP server started successfully on port {}", port);
     }
 
     /**

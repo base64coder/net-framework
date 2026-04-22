@@ -1,21 +1,21 @@
 package com.dtc.core.bootstrap.config;
 
-import com.dtc.api.annotations.NotNull;
-import com.dtc.api.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
-import jakarta.inject.Inject;
-import jakarta.inject.Singleton;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import com.dtc.api.annotations.NotNull;
+import com.dtc.api.annotations.Nullable;
+
+import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
+
 /**
- * 配置服务
- * 管理服务器配置
- * 
- * @Author Jun Liu
- * @Date 2025.12.15
+ * 配置服务：合并 {@link ServerConfiguration}、类路径与配置目录下的 application*.yml / .properties，
+ * 以及系统属性、环境变量（与 YAML 平面键一致）。
  */
 @Singleton
 public class ConfigurationService {
@@ -27,10 +27,23 @@ public class ConfigurationService {
 
     @Inject
     public ConfigurationService(@NotNull ServerConfiguration serverConfiguration) {
+        this(serverConfiguration, true);
+    }
+
+    /**
+     * @param loadConfigurationFiles {@code true} 时从类路径与 {@link ServerConfiguration#getConfigFolder()} 装载配置
+     */
+    ConfigurationService(@NotNull ServerConfiguration serverConfiguration, boolean loadConfigurationFiles) {
         this.serverConfiguration = serverConfiguration;
         this.dynamicConfiguration = new ConcurrentHashMap<>();
-
-        log.info("Configuration service initialized for server: {}", serverConfiguration.getServerName());
+        if (loadConfigurationFiles) {
+            BootstrapConfigurationLoader.loadFlatInto(serverConfiguration, dynamicConfiguration);
+            log.info("Configuration service loaded {} entries for server: {}",
+                    dynamicConfiguration.size(), serverConfiguration.getServerName());
+        } else {
+            log.info("Configuration service initialized (no file load) for server: {}",
+                    serverConfiguration.getServerName());
+        }
     }
 
     @NotNull
@@ -40,12 +53,22 @@ public class ConfigurationService {
 
     @Nullable
     public String getConfiguration(@NotNull String key) {
-        return dynamicConfiguration.get(key);
+        String value = dynamicConfiguration.get(key);
+        if (value != null) {
+            return value;
+        }
+        value = System.getProperty(key);
+        if (value != null) {
+            return value;
+        }
+        String envKey = key.replace(".", "_").toUpperCase(Locale.ROOT);
+        return System.getenv(envKey);
     }
 
     @Nullable
     public String getConfiguration(@NotNull String key, @Nullable String defaultValue) {
-        return dynamicConfiguration.getOrDefault(key, defaultValue);
+        String value = getConfiguration(key);
+        return value != null ? value : defaultValue;
     }
 
     public void setConfiguration(@NotNull String key, @NotNull String value) {

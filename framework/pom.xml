@@ -19,6 +19,8 @@
         <module>net-api</module>
         <module>net-cluster</module>
         <module>net-persistent</module>
+        <module>net-netty-servlet</module>
         <module>net-web</module>
+        <module>net-http-mvc</module>
     </modules>
 </project>
