@@ -4,6 +4,7 @@ import com.dtc.api.annotations.NotNull;
 import com.dtc.core.bootstrap.config.ServerConfiguration;
 import com.dtc.core.extensions.ExtensionManager;
 import com.dtc.core.network.netty.NettyBootstrap;
+import com.dtc.core.network.netty.NettyServer;
 import jakarta.inject.Inject;
 import com.google.inject.Injector;
 import org.slf4j.Logger;
@@ -25,6 +26,7 @@ public class NetworkServiceLauncher {
     private final @NotNull ServerConfiguration configuration;
     private final @NotNull Injector injector;
     private final @NotNull NettyBootstrap nettyBootstrap;
+    private final @NotNull NettyServer nettyServer;
     private final @NotNull ExtensionManager extensionManager;
     private final @NotNull StartupBanner startupBanner;
     private final @NotNull java.util.Set<StartupHook> startupHooks;
@@ -33,11 +35,13 @@ public class NetworkServiceLauncher {
 
     @Inject
     public NetworkServiceLauncher(@NotNull ServerConfiguration configuration, @NotNull Injector injector,
-            @NotNull NettyBootstrap nettyBootstrap, @NotNull ExtensionManager extensionManager,
+            @NotNull NettyBootstrap nettyBootstrap, @NotNull NettyServer nettyServer,
+            @NotNull ExtensionManager extensionManager,
             @NotNull StartupBanner startupBanner, @NotNull java.util.Set<StartupHook> startupHooks) {
         this.configuration = configuration;
         this.injector = injector;
         this.nettyBootstrap = nettyBootstrap;
+        this.nettyServer = nettyServer;
         this.extensionManager = extensionManager;
         this.startupBanner = startupBanner;
         this.startupHooks = startupHooks;
@@ -70,6 +74,7 @@ public class NetworkServiceLauncher {
                 log.info("📡 启动 Netty 服务器...");
                 nettyBootstrap.startServer().join();
                 log.info("✅ Netty 服务器启动完成");
+                NetworkBindSummaryPrinter.printToConsole(nettyServer);
 
                 // 注意：扩展系统已在 NetworkService.start() 中启动，这里不再重复启动
 

@@ -268,9 +268,9 @@ public class CustomExceptionHandler {
 
 详细处理流程请参考：
 
-- [HTTP 请求处理逻辑](docs/HTTP_REQUEST_PROCESSING_LOGIC.md) - 完整的处理流程和统一设计分析
-- [TCP 请求处理逻辑](docs/TCP_REQUEST_PROCESSING_LOGIC.md) - TCP 协议处理流程
-- [HTTP 处理流程更新](docs/HTTP_PROCESSING_FLOW_UPDATE.md) - HTTP 处理流程更新说明
+- [HTTP 请求处理逻辑](HTTP_REQUEST_PROCESSING_LOGIC.md) - 完整的处理流程和统一设计分析
+- [TCP 请求处理逻辑](TCP_REQUEST_PROCESSING_LOGIC.md) - TCP 协议处理流程
+- [HTTP 处理流程更新](HTTP_PROCESSING_FLOW_UPDATE.md) - HTTP 处理流程更新说明
 
 ## 💡 项目现状与设计验证
 
@@ -447,26 +447,7 @@ NetworkMessageConsumer (队列消费者)
 
 详细处理流程请参考：
 
-- [HTTP 请求处理逻辑](docs/HTTP_REQUEST_PROCESSING_LOGIC.md) - HTTP 协议详细处理流程
-- [TCP 请求处理逻辑](docs/TCP_REQUEST_PROCESSING_LOGIC.md) - TCP 协议详细处理流程
-- [HTTP 处理流程更新](docs/HTTP_PROCESSING_FLOW_UPDATE.md) - HTTP 处理流程更新说明
+- [HTTP 请求处理逻辑](HTTP_REQUEST_PROCESSING_LOGIC.md) - HTTP 协议详细处理流程
+- [TCP 请求处理逻辑](TCP_REQUEST_PROCESSING_LOGIC.md) - TCP 协议详细处理流程
+- [HTTP 处理流程更新](HTTP_PROCESSING_FLOW_UPDATE.md) - HTTP 处理流程更新说明
 
-## 📚 相关文档
-
-- [**删除模块.md**](删除模块.md) - 已移除的自研 IoC/AOP **Maven 模块**（删除线标注）、Guice 迁移清单与 **`framework` 当前模块**说明
-- [**plan.md**](plan.md) - Guice 迁移后续阶段计划（含阶段 A 完成状态）
-- [架构重组设计](docs/ARCHITECTURE_REDESIGN.md) - 基于 README 核心理念的架构与模块重新规划（分层、依赖、迁移步骤）
-- [编译期 Bean 生成设计](docs/COMPILE_TIME_BEAN_GENERATION.md) - 编译期生成 BeanDefinition 或工厂类、实现 Micronaut 风格零反射 IoC 的设计与最佳实践
-- [DSL 表达式引擎设计](docs/DSL_EXPRESSION_DESIGN.md) - @Value("#{...}") 受限 DSL、编译期验证与代码生成、与实现对照
-- [设计分析报告](docs/DESIGN_ANALYSIS_REPORT.md) - 项目设计和功能完整性分析
-- [问题清单](docs/DESIGN_ANALYSIS_ISSUES.md) - 已发现的问题和修复状态
-- [Spring Framework 对比](docs/Network%20Service%20Template%20vs%20Spring%20Framework%20对比分析报告.md) - 与 Spring Framework 的详细对比
-- [HTTP 请求处理逻辑](docs/HTTP_REQUEST_PROCESSING_LOGIC.md) - HTTP 协议详细处理流程和统一设计
-- [TCP 请求处理逻辑](docs/TCP_REQUEST_PROCESSING_LOGIC.md) - TCP 协议详细处理流程
-- [HTTP 处理流程更新](docs/HTTP_PROCESSING_FLOW_UPDATE.md) - HTTP 处理流程更新说明
-- [注解清单](docs/ANNOTATION_INVENTORY.md) - 所有注解的定义和使用状态（50 个注解，45 个已实现）
-- [关系映射分析](docs/RELATIONSHIP_MAPPING_ANALYSIS.md) - 关系映射注解分析和实现状态
-- [关系映射关联方式](docs/RELATIONSHIP_MAPPING_ASSOCIATION_TYPES.md) - 外键关联和中间表关联说明
-- [AOP 注解使用指南](docs/AOP_ANNOTATION_USAGE.md) - AOP 注解使用指南
-- [IoC 容器实现](docs/NETWORK_CONTAINER_IMPLEMENTATION.md) - IoC 容器设计文档
-- [Web 框架使用示例](docs/WEB_FRAMEWORK_USAGE_EXAMPLE.md) - Web 框架使用指南

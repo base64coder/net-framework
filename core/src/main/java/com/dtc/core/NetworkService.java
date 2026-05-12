@@ -9,6 +9,7 @@ import com.dtc.core.bootstrap.config.ServerConfiguration;
 import com.dtc.core.extensions.ExtensionBootstrap;
 import com.dtc.core.extensions.ExtensionManager;
 import com.dtc.core.messaging.NetworkMessageHandler;
+import com.dtc.core.network.netty.NettyServer;
 import com.dtc.core.messaging.NetworkMessageQueue;
 import com.dtc.framework.context.ApplicationContext;
 import com.dtc.framework.context.GuiceApplicationContext;
@@ -60,7 +61,7 @@ public class NetworkService {
         this.extensionManager = injector.getInstance(ExtensionManager.class);
         this.messageQueue = injector.getInstance(NetworkMessageQueue.class);
         this.messageHandler = injector.getInstance(NetworkMessageHandler.class);
-        this.statusDisplay = new ServerStatusDisplay(configuration);
+        this.statusDisplay = new ServerStatusDisplay(configuration, injector.getInstance(NettyServer.class));
     }
 
     /**

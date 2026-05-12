@@ -4,6 +4,7 @@ import com.dtc.api.ProtocolExtension;
 import com.dtc.api.annotations.NotNull;
 import com.dtc.api.annotations.Nullable;
 import com.dtc.core.network.netty.codec.CodecFactory;
+import com.dtc.core.network.netty.stomp.StompOverWebSocketBrokerHandler;
 import io.netty.channel.ChannelPipeline;
 import io.netty.handler.codec.LengthFieldBasedFrameDecoder;
 import io.netty.handler.codec.LengthFieldPrepender;
@@ -96,7 +97,10 @@ public class PipelineConfigurer {
     private void configureWebSocketPipeline(@NotNull ChannelPipeline pipeline, @NotNull ProtocolExtension extension) {
         pipeline.addLast("httpCodec", new io.netty.handler.codec.http.HttpServerCodec());
         pipeline.addLast("aggregator", new HttpObjectAggregator(65536));
-        pipeline.addLast("websocketHandler", new WebSocketServerProtocolHandler("/"));
+        // 协商 STOMP 子协议（与 stomp.js / Spring 客户端一致），并在帧层提供简易 broker（topic / 前缀订阅）
+        pipeline.addLast("websocketHandler", new WebSocketServerProtocolHandler("/",
+                "v12.stomp,v11.stomp,v10.stomp", false, 65536));
+        pipeline.addLast("stompOverWs", new StompOverWebSocketBrokerHandler());
     }
 
     /**

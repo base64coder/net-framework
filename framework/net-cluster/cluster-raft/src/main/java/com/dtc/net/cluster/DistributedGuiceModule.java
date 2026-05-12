@@ -11,6 +11,7 @@ import com.dtc.net.cluster.rpc.RpcServiceBeanPostProcessor;
 import com.google.inject.AbstractModule;
 import com.google.inject.matcher.Matchers;
 import com.google.inject.spi.InjectionListener;
+import com.google.inject.spi.TypeEncounter;
 import com.google.inject.spi.TypeListener;
 
 /**

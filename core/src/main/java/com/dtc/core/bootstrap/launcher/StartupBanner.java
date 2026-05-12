@@ -107,11 +107,11 @@ public class StartupBanner {
             return;
         }
 
-        System.out.println("🔌 网络监听器:");
+        System.out.println("🔌 网络监听器（以下为配置项；端口是否已打开以 Netty 启动后的日志为准）:");
         for (ListenerConfiguration listener : listeners) {
-            String status = listener.isEnabled() ? "✅ 运行中" : "❌ 已停止";
+            String status = listener.isEnabled() ? "配置已启用" : "配置已禁用";
             String description = listener.getDescription() != null ? " - " + listener.getDescription() : "";
-            System.out.printf("  📡 %s (%s) - %s:%d %s%s%n", listener.getName(), listener.getType(),
+            System.out.printf("  📡 %s (%s) - %s:%d — %s%s%n", listener.getName(), listener.getType(),
                     listener.getBindAddress(), listener.getPort(), status, description);
         }
     }
@@ -148,7 +148,7 @@ public class StartupBanner {
     public void displayStartupComplete() {
         System.out.println("\n" + repeatString("🎉", 20));
         System.out.println("✅ 服务器启动完成！");
-        System.out.println("🌟 网络服务框架已就绪，正在监听...");
+        System.out.println("🌟 网络服务框架已就绪（各端口是否已监听见上方 Netty 绑定摘要与日志）");
         System.out.println("📊 通过日志查看详细信息和监控数据");
         System.out.println("🛑 按 Ctrl+C 停止服务器");
         System.out.println(repeatString("🎉", 20));

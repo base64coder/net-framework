@@ -14,7 +14,15 @@ public class ValidationModule extends AbstractModule {
             if (CoreRoutingHttpRequestDispatching.class.isAssignableFrom(type)) {
                 return false;
             }
-            return !type.getName().startsWith("com.dtc.core.persistence.");
+            String n = type.getName();
+            if (n.startsWith("com.dtc.core.persistence.")) {
+                return false;
+            }
+            // Netty 启动/绑定等非业务方法不应被校验 AOP 包装
+            if (n.startsWith("com.dtc.core.network.netty.")) {
+                return false;
+            }
+            return true;
         }
     };
 

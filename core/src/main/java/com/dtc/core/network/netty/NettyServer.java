@@ -12,6 +12,7 @@ import io.netty.bootstrap.Bootstrap;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.*;
 import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.channel.socket.DatagramChannel;
 import io.netty.channel.socket.DatagramPacket;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioDatagramChannel;
@@ -26,6 +27,7 @@ import jakarta.inject.Singleton;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -96,6 +98,8 @@ public class NettyServer {
                         }
                     }
                 }
+
+                logPortBindingSummary();
 
                 log.info("✅ Netty server started successfully with {} active ports", serverChannels.size());
 
@@ -171,6 +175,54 @@ public class NettyServer {
         return List.copyOf(serverChannels.keySet());
     }
 
+    /**
+     * 当前已绑定端口 → 协议名（与 {@link #serverChannels} / {@link #portExtensions} 一致，供状态展示与日志对齐）。
+     */
+    @NotNull
+    public Map<Integer, String> getActivePortBindings() {
+        Map<Integer, String> sorted = new TreeMap<>();
+        for (Map.Entry<Integer, Channel> e : serverChannels.entrySet()) {
+            int port = e.getKey();
+            ProtocolExtension pe = portExtensions.get(port);
+            String name = pe != null ? pe.getProtocolName() : "unknown";
+            sorted.put(port, name);
+        }
+        return sorted;
+    }
+
+    public boolean isUdpPort(int port) {
+        Channel ch = serverChannels.get(port);
+        return ch instanceof DatagramChannel;
+    }
+
+    /**
+     * 与 {@link #logPortBindingSummary()} 写入日志的文案一致，供控制台摘要等与日志对齐。
+     */
+    @NotNull
+    public String formatPortBindingSummaryLine() {
+        if (serverChannels.isEmpty()) {
+            return "Netty 当前无已绑定协议端口（与扩展扫描结果一致）";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<Integer, String> e : getActivePortBindings().entrySet()) {
+            String tr = isUdpPort(e.getKey()) ? "UDP" : "TCP";
+            sb.append(tr).append(' ').append(e.getKey()).append("→").append(e.getValue()).append(", ");
+        }
+        if (sb.length() >= 2) {
+            sb.setLength(sb.length() - 2);
+        }
+        return "Netty 实际绑定: " + sb;
+    }
+
+    private void logPortBindingSummary() {
+        String line = formatPortBindingSummaryLine();
+        if (serverChannels.isEmpty()) {
+            log.warn(line);
+        } else {
+            log.info(line);
+        }
+    }
+
     // ========== 私有方法 ==========
 
     /**
@@ -206,16 +258,6 @@ public class NettyServer {
 
     private static boolean isUdpProtocol(@NotNull ProtocolExtension extension) {
         return "udp".equalsIgnoreCase(extension.getProtocolName());
-    }
-
-    /**
-     * 启动默认服务器，用于测试和开发环境
-     * 
-     * @throws Exception 启动异常
-     */
-    private void startDefaultServer() throws Exception {
-        log.info("🌟 Starting default server on port 9090");
-        startServerOnPort(9090, null);
     }
 
     /**
