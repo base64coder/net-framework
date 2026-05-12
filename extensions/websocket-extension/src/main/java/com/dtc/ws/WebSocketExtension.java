@@ -112,7 +112,7 @@ public class WebSocketExtension extends StatisticsAware implements ExtensionMain
     @Override
     @NotNull
     public String getProtocolVersion() {
-        return "RFC 6455";
+        return "RFC 6455 + STOMP 1.2 (over WebSocket)";
     }
 
     @Override
@@ -324,6 +324,8 @@ public class WebSocketExtension extends StatisticsAware implements ExtensionMain
                 .author(getAuthor())
                 .priority(getPriority())
                 .startPriority(getStartPriority())
+                .description("WebSocket + STOMP (topic/queue destinations, prefix subscriptions with trailing *)")
+                .mainClass("com.dtc.ws.WebSocketExtension")
                 .build();
     }
 
@@ -343,6 +345,7 @@ public class WebSocketExtension extends StatisticsAware implements ExtensionMain
     public void start() throws Exception {
         if (!started) {
             log.info("Starting WebSocket extension...");
+            initializeWebSocketHandler();
             started = true;
             log.info("WebSocket extension started successfully");
         }

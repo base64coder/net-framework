@@ -86,7 +86,7 @@
                             <transformers>
                                 <transformer
                                     implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
-                                    <mainClass>com.dtc.websocket.WebSocketExtension</mainClass>
+                                    <mainClass>com.dtc.ws.WebSocketExtension</mainClass>
                                 </transformer>
                             </transformers>
                         </configuration>
