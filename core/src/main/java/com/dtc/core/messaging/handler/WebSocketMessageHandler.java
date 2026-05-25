@@ -10,6 +10,7 @@ import com.dtc.api.annotations.NotNull;
 import com.dtc.api.annotations.Nullable;
 import com.dtc.core.messaging.MessageHandlerRegistry;
 import com.dtc.core.messaging.NetworkMessageEvent;
+import com.dtc.core.network.exception.NetworkMessageExceptionSupport;
 
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
@@ -28,10 +29,14 @@ public class WebSocketMessageHandler {
     private static final Logger log = LoggerFactory.getLogger(WebSocketMessageHandler.class);
 
     private final MessageHandlerRegistry messageHandlerRegistry;
+    private final NetworkMessageExceptionSupport exceptionSupport;
 
     @Inject
-    public WebSocketMessageHandler(@Nullable MessageHandlerRegistry messageHandlerRegistry) {
+    public WebSocketMessageHandler(
+            @Nullable MessageHandlerRegistry messageHandlerRegistry,
+            @NotNull NetworkMessageExceptionSupport exceptionSupport) {
         this.messageHandlerRegistry = messageHandlerRegistry;
+        this.exceptionSupport = exceptionSupport;
     }
 
     /**
@@ -104,7 +109,7 @@ public class WebSocketMessageHandler {
 
         } catch (Exception e) {
             log.error("❌ Error processing WebSocket text frame", e);
-            sendErrorResponse(ctx, "Error processing message: " + e.getMessage());
+            sendErrorResponse(ctx, e);
         }
     }
 
@@ -137,25 +142,21 @@ public class WebSocketMessageHandler {
     /**
      * 发送错误响应
      */
-    private void sendErrorResponse(@NotNull ChannelHandlerContext ctx, @NotNull String errorMessage) {
+    private void sendErrorResponse(@NotNull ChannelHandlerContext ctx, @NotNull Throwable error) {
         try {
-            TextWebSocketFrame errorFrame = new TextWebSocketFrame("ERROR: " + errorMessage);
-            ctx.writeAndFlush(errorFrame);
+            byte[] payload = exceptionSupport.toErrorPayload("WEBSOCKET", error);
+            ctx.writeAndFlush(new TextWebSocketFrame(new String(payload, java.nio.charset.StandardCharsets.UTF_8)));
         } catch (Exception e) {
             log.error("❌ Failed to send error response to WebSocket client: {}", ctx.channel().remoteAddress(), e);
         }
     }
 
-    /**
-     * 处理错误
-     */
     private void handleError(@NotNull NetworkMessageEvent event, @NotNull Exception error) {
         log.error("🔴 Error handling WebSocket message: {}", event.getEventId(), error);
-
         try {
             ChannelHandlerContext ctx = event.getChannelContext();
             if (ctx != null && ctx.channel().isActive()) {
-                sendErrorResponse(ctx, "Internal server error");
+                sendErrorResponse(ctx, error);
             }
         } catch (Exception e) {
             log.error("❌ Failed to send error response to WebSocket client", e);

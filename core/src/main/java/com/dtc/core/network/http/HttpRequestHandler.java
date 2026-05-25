@@ -14,7 +14,10 @@ import com.dtc.core.network.ResponseEntity;
 import com.dtc.core.network.http.middleware.HttpMiddleware;
 import com.dtc.core.network.http.route.HttpRoute;
 import com.dtc.core.web.HandlerMethod;
+import com.dtc.core.network.exception.ApiException;
 import com.dtc.core.web.filter.FilterChain;
+import com.dtc.core.network.BusinessCode;
+import com.dtc.core.network.response.ResponseEnvelopeSupport;
 import com.dtc.core.web.filter.FilterRegistry;
 import com.dtc.core.web.interceptor.HandlerInterceptorRegistry;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -38,6 +41,7 @@ public class HttpRequestHandler{
     private final HttpMiddlewareManager middlewareManager;
     private final FilterRegistry filterRegistry;
     private final HandlerInterceptorRegistry interceptorRegistry;
+    private final ResponseEnvelopeSupport responseEnvelopeSupport;
     private final ObjectMapper objectMapper;
     private final AtomicLong processedRequests = new AtomicLong(0);
     private final AtomicLong errorCount = new AtomicLong(0);
@@ -46,11 +50,13 @@ public class HttpRequestHandler{
     public HttpRequestHandler(@NotNull HttpRouteManager routeManager,
             @NotNull HttpMiddlewareManager middlewareManager,
             @NotNull FilterRegistry filterRegistry,
-            @NotNull HandlerInterceptorRegistry interceptorRegistry) {
+            @NotNull HandlerInterceptorRegistry interceptorRegistry,
+            @NotNull ResponseEnvelopeSupport responseEnvelopeSupport) {
         this.routeManager = routeManager;
         this.middlewareManager = middlewareManager;
         this.filterRegistry = filterRegistry;
         this.interceptorRegistry = interceptorRegistry;
+        this.responseEnvelopeSupport = responseEnvelopeSupport;
         this.objectMapper = new ObjectMapper();
     }
 
@@ -77,6 +83,7 @@ public class HttpRequestHandler{
             Map<String, Object> protocolAttributes = new java.util.HashMap<>();
             protocolAttributes.put("statusCode", 200);
             protocolAttributes.put("statusMessage", "OK");
+            @SuppressWarnings("unchecked")
             final ResponseEntity<String>[] finalResponse = new ResponseEntity[] {
                 new ResponseEntity.Builder<String>()
                     .protocol("HTTP")
@@ -97,29 +104,19 @@ public class HttpRequestHandler{
             filterRegistry.doFilter(request, finalResponse[0], targetChain);
             response = finalResponse[0];
 
-            // 如果 Filter 链已经设置了响应，直接返回
-            if (response.getStatusCode() != 200 || (response.getBody() != null && !response.getBody().isEmpty())) {
-                return response;
-            }
-
-            // 执行实际的请求处理
-            response = processRequestInternal(request);
-            
             log.debug("HTTP request processed successfully: {} {} -> {}", methodStr, request.getPath(),
                     response.getStatusCode());
 
-            return response;
+            return responseEnvelopeSupport.finalize(request, response);
 
         } catch (Exception e) {
             Object method = request.getProtocolAttribute("method");
             String methodStr = method instanceof String ? (String) method : "UNKNOWN";
-            log.error("Error processing HTTP request: {} {}", methodStr, request.getPath(), e);
+            log.error("Error processing HTTP request: {} {} {}", methodStr, request.getPath(),
+                    e instanceof ApiException ? ((ApiException) e).getBusinessCode() : e.getClass().getSimpleName(), e);
             errorCount.incrementAndGet();
             exception = e;
-            if (response == null) {
-                response = createInternalServerErrorResponse(e.getMessage());
-            }
-            return response;
+            return responseEnvelopeSupport.handleException(request, e);
         } finally {
             // 执行拦截器的 afterCompletion
             if (handler instanceof HandlerMethod) {
@@ -154,7 +151,14 @@ public class HttpRequestHandler{
             String methodStr = method instanceof String ? (String) method : "GET";
             HttpRoute route = routeManager.findRoute(methodStr, request.getPath());
             if (route == null) {
-                return createNotFoundResponse(request);
+                return responseEnvelopeSupport.toEnvelope(request,
+                        new ResponseEntity.Builder<String>()
+                                .protocol("HTTP")
+                                .statusCode(404)
+                                .statusMessage("Not Found")
+                                .businessCode(BusinessCode.NOT_FOUND.getCode())
+                                .message(BusinessCode.NOT_FOUND.getMessageKey())
+                                .build());
             }
 
             // 提取路径参数
@@ -188,7 +192,7 @@ public class HttpRequestHandler{
             // 执行路由处理器
             ResponseEntity<String> routeResponse = route.getHandler().handle(request);
             if (routeResponse == null) {
-                routeResponse = createInternalServerErrorResponse("Route handler returned null");
+                throw new ApiException(BusinessCode.INTERNAL_ERROR, "Route handler returned null");
             }
             response = routeResponse;
 
@@ -206,11 +210,7 @@ public class HttpRequestHandler{
         } catch (Exception e) {
             log.error("Error in processRequestInternal", e);
             exception = e;
-            if (response == null) {
-                // 使用全局异常处理器
-                response = com.dtc.core.web.exception.GlobalExceptionHandler.handleException(request, e);
-            }
-            return response;
+            return responseEnvelopeSupport.handleException(request, e);
         } finally {
             // 执行拦截器的 afterCompletion
             if (handler instanceof HandlerMethod) {
@@ -240,7 +240,7 @@ public class HttpRequestHandler{
                 }
             } catch (Exception e) {
                 log.error("Error in pre-middleware: {}", middleware.getClass().getSimpleName(), e);
-                return createInternalServerErrorResponse("Middleware error: " + e.getMessage());
+                return responseEnvelopeSupport.handleException(request, e);
             }
         }
 
@@ -343,68 +343,6 @@ public class HttpRequestHandler{
         }
 
         return true;
-    }
-
-    /**
-     * 创建 404 响应
-     */
-    @NotNull
-    private ResponseEntity<String> createNotFoundResponse(@NotNull RequestEntity<?> request) {
-        Map<String, Object> protocolAttributes = new java.util.HashMap<>();
-        protocolAttributes.put("statusCode", 404);
-        protocolAttributes.put("statusMessage", "Not Found");
-        
-        return new ResponseEntity.Builder<String>()
-                .protocol("HTTP")
-                .statusCode(404)
-                .statusMessage("Not Found")
-                .businessCode(404)
-                .message("The requested resource was not found")
-                .headers(new java.util.HashMap<>())
-                .body(createErrorJson("Not Found", "The requested resource was not found"))
-                .contentType("application/json; charset=utf-8")
-                .timestamp(System.currentTimeMillis())
-                .protocolAttributes(protocolAttributes)
-                .build();
-    }
-
-    /**
-     * 创建 500 响应
-     */
-    @NotNull
-    private ResponseEntity<String> createInternalServerErrorResponse(@Nullable String message) {
-        Map<String, Object> protocolAttributes = new java.util.HashMap<>();
-        protocolAttributes.put("statusCode", 500);
-        protocolAttributes.put("statusMessage", "Internal Server Error");
-        
-        return new ResponseEntity.Builder<String>()
-                .protocol("HTTP")
-                .statusCode(500)
-                .statusMessage("Internal Server Error")
-                .businessCode(500)
-                .message(message != null ? message : "Internal Server Error")
-                .headers(new java.util.HashMap<>())
-                .body(createErrorJson("Internal Server Error", message))
-                .contentType("application/json; charset=utf-8")
-                .timestamp(System.currentTimeMillis())
-                .protocolAttributes(protocolAttributes)
-                .build();
-    }
-
-    /**
-     * 创建错误 JSON
-     */
-    @NotNull
-    private String createErrorJson(@NotNull String error, @Nullable String message) {
-        try {
-            Map<String, Object> errorMap = new java.util.HashMap<>();
-            errorMap.put("error", error);
-            errorMap.put("message", message != null ? message : "");
-            errorMap.put("timestamp", System.currentTimeMillis());
-            return objectMapper.writeValueAsString(errorMap);
-        } catch (Exception e) {
-            return "{\"error\":\"" + error + "\",\"message\":\"" + (message != null ? message : "") + "\"}";
-        }
     }
 
     /**

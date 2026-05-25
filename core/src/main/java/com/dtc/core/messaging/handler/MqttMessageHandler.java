@@ -7,6 +7,7 @@ import com.dtc.api.annotations.NotNull;
 import com.dtc.api.annotations.Nullable;
 import com.dtc.core.messaging.MessageHandlerRegistry;
 import com.dtc.core.messaging.NetworkMessageEvent;
+import com.dtc.core.network.exception.NetworkMessageExceptionSupport;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
@@ -26,10 +27,14 @@ public class MqttMessageHandler {
     private static final Logger log = LoggerFactory.getLogger(MqttMessageHandler.class);
 
     private final MessageHandlerRegistry messageHandlerRegistry;
+    private final NetworkMessageExceptionSupport exceptionSupport;
 
     @Inject
-    public MqttMessageHandler(@Nullable MessageHandlerRegistry messageHandlerRegistry) {
+    public MqttMessageHandler(
+            @Nullable MessageHandlerRegistry messageHandlerRegistry,
+            @NotNull NetworkMessageExceptionSupport exceptionSupport) {
         this.messageHandlerRegistry = messageHandlerRegistry;
+        this.exceptionSupport = exceptionSupport;
     }
 
     /**
@@ -116,7 +121,7 @@ public class MqttMessageHandler {
             
         } catch (Exception e) {
             log.error("❌ Error processing MQTT ByteBuf message", e);
-            sendErrorResponse(ctx, "Error processing MQTT message: " + e.getMessage());
+            sendErrorResponse(ctx, e);
         }
     }
 
@@ -135,7 +140,7 @@ public class MqttMessageHandler {
             
         } catch (Exception e) {
             log.error("❌ Error processing MQTT byte array message", e);
-            sendErrorResponse(ctx, "Error processing MQTT message: " + e.getMessage());
+            sendErrorResponse(ctx, e);
         }
     }
 
@@ -266,32 +271,22 @@ public class MqttMessageHandler {
     /**
      * 发送错误响应
      */
-    private void sendErrorResponse(@NotNull ChannelHandlerContext ctx, @NotNull String errorMessage) {
+    private void sendErrorResponse(@NotNull ChannelHandlerContext ctx, @NotNull Throwable error) {
         try {
-            // MQTT错误响应处理
-            log.error("MQTT error response: {}", errorMessage);
-            
-            // 发送MQTT DISCONNECT消息作为错误响应
-            ByteBuf response = ctx.alloc().buffer(2);
-            response.writeByte(0xE0); // DISCONNECT消息类型
-            response.writeByte(0x00); // 剩余长度
-            ctx.writeAndFlush(response);
-            
+            byte[] payload = exceptionSupport.toErrorPayload("MQTT", error);
+            log.error("MQTT error response: {}", new String(payload, java.nio.charset.StandardCharsets.UTF_8));
+            ctx.writeAndFlush(ctx.alloc().buffer(payload.length).writeBytes(payload));
         } catch (Exception e) {
             log.error("❌ Failed to send error response to MQTT client: {}", ctx.channel().remoteAddress(), e);
         }
     }
 
-    /**
-     * 处理错误
-     */
     private void handleError(@NotNull NetworkMessageEvent event, @NotNull Exception error) {
         log.error("🔴 Error handling MQTT message: {}", event.getEventId(), error);
-        
         try {
             ChannelHandlerContext ctx = event.getChannelContext();
             if (ctx != null && ctx.channel().isActive()) {
-                sendErrorResponse(ctx, "Internal server error");
+                sendErrorResponse(ctx, error);
             }
         } catch (Exception e) {
             log.error("❌ Failed to send error response to MQTT client", e);

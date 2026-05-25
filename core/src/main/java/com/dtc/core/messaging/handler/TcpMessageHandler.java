@@ -12,6 +12,7 @@ import com.dtc.api.annotations.NotNull;
 import com.dtc.api.annotations.Nullable;
 import com.dtc.core.messaging.MessageHandlerRegistry;
 import com.dtc.core.messaging.NetworkMessageEvent;
+import com.dtc.core.network.exception.NetworkMessageExceptionSupport;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
@@ -29,10 +30,14 @@ public class TcpMessageHandler {
     private static final Logger log = LoggerFactory.getLogger(TcpMessageHandler.class);
 
     private final MessageHandlerRegistry messageHandlerRegistry;
+    private final NetworkMessageExceptionSupport exceptionSupport;
 
     @Inject
-    public TcpMessageHandler(@Nullable MessageHandlerRegistry messageHandlerRegistry) {
+    public TcpMessageHandler(
+            @Nullable MessageHandlerRegistry messageHandlerRegistry,
+            @NotNull NetworkMessageExceptionSupport exceptionSupport) {
         this.messageHandlerRegistry = messageHandlerRegistry;
+        this.exceptionSupport = exceptionSupport;
     }
 
     /**
@@ -97,7 +102,7 @@ public class TcpMessageHandler {
             
         } catch (Exception e) {
             log.error("❌ Error processing TCP ByteBuf message", e);
-            sendErrorResponse(ctx, "Error processing TCP message: " + e.getMessage());
+            sendErrorResponse(ctx, e);
         }
     }
 
@@ -116,7 +121,7 @@ public class TcpMessageHandler {
             
         } catch (Exception e) {
             log.error("❌ Error processing TCP byte array message", e);
-            sendErrorResponse(ctx, "Error processing TCP message: " + e.getMessage());
+            sendErrorResponse(ctx, e);
         }
     }
 
@@ -156,7 +161,7 @@ public class TcpMessageHandler {
             
         } catch (Exception e) {
             log.error("❌ Error processing TCP message body", e);
-            sendErrorResponse(ctx, "Error processing TCP message: " + e.getMessage());
+            sendErrorResponse(ctx, e);
         }
     }
 
@@ -298,20 +303,16 @@ public class TcpMessageHandler {
     }
 
     /**
-     * 发送错误响应
+     * 发送错误响应（JSON 信封，含 i18n）
      */
-    private void sendErrorResponse(@NotNull ChannelHandlerContext ctx, @NotNull String errorMessage) {
+    private void sendErrorResponse(@NotNull ChannelHandlerContext ctx, @NotNull Throwable error) {
         try {
-            // TCP错误响应处理
-            String errorMsg = "ERROR: " + errorMessage;
-            byte[] errorBytes = errorMsg.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            
+            byte[] errorBytes = exceptionSupport.toErrorPayload("TCP", error);
             ByteBuf response = ctx.alloc().buffer(4 + 1 + errorBytes.length);
-            response.writeInt(1 + errorBytes.length); // 消息体长度
-            response.writeByte(0x04); // 错误消息类型
+            response.writeInt(1 + errorBytes.length);
+            response.writeByte(0x04);
             response.writeBytes(errorBytes);
             ctx.writeAndFlush(response);
-            
         } catch (Exception e) {
             log.error("❌ Failed to send error response to TCP client: {}", ctx.channel().remoteAddress(), e);
         }
@@ -322,11 +323,10 @@ public class TcpMessageHandler {
      */
     private void handleError(@NotNull NetworkMessageEvent event, @NotNull Exception error) {
         log.error("🔴 Error handling TCP message: {}", event.getEventId(), error);
-        
         try {
             ChannelHandlerContext ctx = event.getChannelContext();
             if (ctx != null && ctx.channel().isActive()) {
-                sendErrorResponse(ctx, "Internal server error");
+                sendErrorResponse(ctx, error);
             }
         } catch (Exception e) {
             log.error("❌ Failed to send error response to TCP client", e);

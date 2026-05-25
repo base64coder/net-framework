@@ -1,7 +1,8 @@
 package com.dtc.core.messaging.handler;
 
-import com.dtc.core.messaging.NetworkMessageEvent;
 import com.dtc.core.messaging.MessageHandlerRegistry;
+import com.dtc.core.messaging.NetworkMessageEvent;
+import com.dtc.core.network.exception.NetworkMessageExceptionSupport;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,13 +21,16 @@ public class UdpMessageHandlerTest {
     @Mock
     private MessageHandlerRegistry mockRegistry;
 
+    @Mock
+    private NetworkMessageExceptionSupport mockExceptionSupport;
+
     private UdpMessageHandler handler;
     private AutoCloseable mocks;
 
     @BeforeEach
     void setUp() {
         mocks = MockitoAnnotations.openMocks(this);
-        handler = new UdpMessageHandler(mockRegistry);
+        handler = new UdpMessageHandler(mockRegistry, mockExceptionSupport);
     }
 
     @Test

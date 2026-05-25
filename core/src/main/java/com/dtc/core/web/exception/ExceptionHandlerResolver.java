@@ -17,6 +17,7 @@ import com.dtc.api.annotations.NotNull;
 import com.dtc.api.annotations.Nullable;
 import com.dtc.core.network.RequestEntity;
 import com.dtc.core.network.ResponseEntity;
+import com.dtc.core.network.exception.GlobalExceptionHandler;
 import com.dtc.core.web.BeanProvider;
 
 /**
@@ -31,7 +32,8 @@ public class ExceptionHandlerResolver {
     private static final Logger log = LoggerFactory.getLogger(ExceptionHandlerResolver.class);
     
     private final @NotNull BeanProvider beanProvider;
-    
+    private final @Nullable GlobalExceptionHandler globalExceptionHandler;
+
     // 异常类型到处理方法的映射
     private final Map<Class<? extends Throwable>, ExceptionHandlerMethod> exceptionHandlers = new ConcurrentHashMap<>();
     
@@ -39,7 +41,14 @@ public class ExceptionHandlerResolver {
     private final List<ExceptionHandlerMethod> sortedHandlers = new ArrayList<>();
     
     public ExceptionHandlerResolver(@NotNull BeanProvider beanProvider) {
+        this(beanProvider, null);
+    }
+
+    public ExceptionHandlerResolver(
+            @NotNull BeanProvider beanProvider,
+            @Nullable GlobalExceptionHandler globalExceptionHandler) {
         this.beanProvider = beanProvider;
+        this.globalExceptionHandler = globalExceptionHandler;
     }
     
     /**
@@ -263,6 +272,10 @@ public class ExceptionHandlerResolver {
      */
     @NotNull
     private ResponseEntity<String> createDefaultErrorResponse(@NotNull RequestEntity<?> request, @NotNull Throwable exception) {
+        if (globalExceptionHandler != null) {
+            return globalExceptionHandler.handle(request, exception);
+        }
+
         Map<String, Object> errorBody = new HashMap<>();
         errorBody.put("error", exception.getClass().getSimpleName());
         errorBody.put("message", exception.getMessage() != null ? exception.getMessage() : "Internal server error");

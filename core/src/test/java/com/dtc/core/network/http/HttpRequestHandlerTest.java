@@ -20,6 +20,7 @@ import com.dtc.core.network.ResponseEntity;
 import com.dtc.core.network.http.middleware.HttpMiddleware;
 import com.dtc.core.network.http.route.HttpRoute;
 import com.dtc.core.network.http.route.HttpRouteHandler;
+import com.dtc.core.network.response.ResponseEnvelopeSupport;
 import com.dtc.core.web.filter.FilterRegistry;
 import com.dtc.core.web.interceptor.HandlerInterceptorRegistry;
 
@@ -33,6 +34,7 @@ public class HttpRequestHandlerTest {
     private HttpMiddlewareManager middlewareManager;
     private FilterRegistry filterRegistry;
     private HandlerInterceptorRegistry interceptorRegistry;
+    private ResponseEnvelopeSupport responseEnvelopeSupport;
     private HttpRequestHandler requestHandler;
 
     @BeforeEach
@@ -42,12 +44,15 @@ public class HttpRequestHandlerTest {
         middlewareManager = mock(HttpMiddlewareManager.class);
         filterRegistry = mock(FilterRegistry.class);
         interceptorRegistry = mock(HandlerInterceptorRegistry.class);
+        responseEnvelopeSupport = mock(ResponseEnvelopeSupport.class);
+        when(responseEnvelopeSupport.finalize(any(), any())).thenAnswer(inv -> inv.getArgument(1));
         
         requestHandler = new HttpRequestHandler(
             routeManager,
             middlewareManager,
             filterRegistry,
-            interceptorRegistry
+            interceptorRegistry,
+            responseEnvelopeSupport
         );
     }
 

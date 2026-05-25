@@ -308,8 +308,8 @@ public class WebControllerScanner {
                 responseEntity.getBusinessCode() != 200) {
                 // 可能需要包装 body
                 processedEntity = new ResponseEntity.Builder<>(responseEntity)
-                    .businessCode(com.dtc.core.web.response.BusinessCode.SUCCESS.getCode())
-                    .message(com.dtc.core.web.response.BusinessCode.SUCCESS.getMessageKey())
+                    .businessCode(com.dtc.core.network.BusinessCode.SUCCESS.getCode())
+                    .message(com.dtc.core.network.BusinessCode.SUCCESS.getMessageKey())
                     .build();
             }
             

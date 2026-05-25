@@ -583,8 +583,10 @@ public class HttpExtension extends StatisticsAware implements ExtensionMain, Pro
                 IoCBeanProvider beanProvider = new IoCBeanProvider(injector);
 
                 // 创建异常处理解析器
+                com.dtc.core.network.exception.GlobalExceptionHandler globalExceptionHandler =
+                        injector.getInstance(com.dtc.core.network.exception.GlobalExceptionHandler.class);
                 ExceptionHandlerResolver exceptionHandlerResolver =
-                        new ExceptionHandlerResolver(beanProvider);
+                        new ExceptionHandlerResolver(beanProvider, globalExceptionHandler);
 
                 // 创建验证拦截器
                 ValidationInterceptor validationInterceptor =

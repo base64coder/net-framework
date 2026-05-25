@@ -4,6 +4,7 @@ import com.dtc.api.http.HttpRequestDispatching;
 import com.dtc.core.messaging.NetworkMessageEvent;
 import com.dtc.core.network.RequestEntity;
 import com.dtc.core.network.ResponseEntity;
+import com.dtc.core.network.response.ResponseEnvelopeSupport;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,13 +24,16 @@ public class HttpMessageHandlerTest {
     @SuppressWarnings("unchecked")
     private HttpRequestDispatching<RequestEntity<String>, ResponseEntity<String>> mockDispatching;
 
+    @Mock
+    private ResponseEnvelopeSupport responseEnvelopeSupport;
+
     private HttpMessageHandler httpMessageHandler;
     private AutoCloseable mocks;
 
     @BeforeEach
     void setUp() {
         mocks = MockitoAnnotations.openMocks(this);
-        httpMessageHandler = new HttpMessageHandler(mockDispatching);
+        httpMessageHandler = new HttpMessageHandler(mockDispatching, responseEnvelopeSupport);
     }
 
     @Test

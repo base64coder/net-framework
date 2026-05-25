@@ -8,6 +8,7 @@ import com.dtc.api.http.HttpRequestDispatching;
 import com.dtc.core.network.RequestEntity;
 import com.dtc.core.network.ResponseEntity;
 import com.dtc.core.messaging.NetworkMessageEvent;
+import com.dtc.core.network.response.ResponseEnvelopeSupport;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.http.FullHttpRequest;
 import io.netty.handler.codec.http.FullHttpResponse;
@@ -31,11 +32,14 @@ public class HttpMessageHandler {
     private static final Logger log = LoggerFactory.getLogger(HttpMessageHandler.class);
 
     private final HttpRequestDispatching<RequestEntity<String>, ResponseEntity<String>> requestDispatching;
+    private final ResponseEnvelopeSupport responseEnvelopeSupport;
 
     @Inject
     public HttpMessageHandler(
-            @NotNull HttpRequestDispatching<RequestEntity<String>, ResponseEntity<String>> requestDispatching) {
+            @NotNull HttpRequestDispatching<RequestEntity<String>, ResponseEntity<String>> requestDispatching,
+            @NotNull ResponseEnvelopeSupport responseEnvelopeSupport) {
         this.requestDispatching = requestDispatching;
+        this.responseEnvelopeSupport = responseEnvelopeSupport;
     }
 
     /**
@@ -63,6 +67,8 @@ public class HttpMessageHandler {
                 log.debug("🔄 Calling HTTP request dispatching");
                 ResponseEntity<String> responseEntity = requestDispatching.dispatch(requestEntity);
                 log.debug("✅ Request handler returned response");
+
+                responseEntity = responseEnvelopeSupport.finalize(requestEntity, responseEntity);
 
                 // 发送响应 - 将ResponseEntity转换回Netty的FullHttpResponse
                 log.debug("🔄 Sending response via ctx.writeAndFlush");
@@ -225,21 +231,22 @@ public class HttpMessageHandler {
 
         try {
             ChannelHandlerContext ctx = event.getChannelContext();
-            if (ctx != null && ctx.channel().isActive()) {
-                // 发送HTTP错误响应
-                io.netty.handler.codec.http.FullHttpResponse errorResponse =
-                    new io.netty.handler.codec.http.DefaultFullHttpResponse(
-                        io.netty.handler.codec.http.HttpVersion.HTTP_1_1,
-                        io.netty.handler.codec.http.HttpResponseStatus.INTERNAL_SERVER_ERROR
-                    );
-                String errorBody = "Internal Server Error: " + error.getMessage();
-                errorResponse.content().writeBytes(errorBody.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                errorResponse.headers().set(io.netty.handler.codec.http.HttpHeaderNames.CONTENT_TYPE, "text/plain; charset=UTF-8");
-                errorResponse.headers().set(io.netty.handler.codec.http.HttpHeaderNames.CONTENT_LENGTH, 
-                    errorResponse.content().readableBytes());
-                ctx.writeAndFlush(errorResponse);
-                log.debug("HTTP error response sent to client: {}", ctx.channel().remoteAddress());
+            if (ctx == null || !ctx.channel().isActive()) {
+                return;
             }
+
+            RequestEntity<String> request = null;
+            Object message = event.getMessage();
+            if (message instanceof FullHttpRequest nettyRequest) {
+                request = convertToRequestEntity(nettyRequest);
+            } else {
+                request = new RequestEntity.Builder<String>().protocol("HTTP").path("/").build();
+            }
+
+            ResponseEntity<String> errorEntity = responseEnvelopeSupport.handleException(request, error);
+            FullHttpResponse nettyResponse = convertToNettyResponse(errorEntity);
+            ctx.writeAndFlush(nettyResponse);
+            log.debug("HTTP error response sent to client: {}", ctx.channel().remoteAddress());
         } catch (Exception e) {
             log.error("❌ Failed to send error response to HTTP client", e);
         }

@@ -1,117 +1,135 @@
-# Guice 迁移后续：移除与改造计划
+# HTTP 请求处理：最佳实践与修复改造计划
 
-本文档承接 **`删除模块.md`** 中已完成项（`bootstrap/ioc` → Guice、`GuiceApplicationContext` 门面、`com.dtc.framework.beans/context` 占位等），列出**后续移除与改造**的分阶段计划、建议顺序与风险说明。
-
-**主链路约束**：不得破坏 Netty → 扩展 → Disruptor → Consumer → 各协议 Handler 的异步消息架构（参见 `docs/TCP_REQUEST_PROCESSING_LOGIC.md`、`docs/ARCHITECTURE_MERMAID.md`）。
+本文档基于对 `HTTP_REQUEST_PROCESSING_LOGIC.md` 与当前实现的对照分析，给出**最佳实践**与**分阶段修复/改造计划**，便于评审与排期。
 
 ---
 
-## 一、总体目标
+## 一、最佳实践（原则）
 
-1. **减少「类 Spring」表面**：逐步弱化 **`ApplicationContext` / `getBean` / `getBeansOfType`**，改为 **`Injector` 注入、显式 `bind()`、或窄接口门面**。
-2. **收缩占位代码**：将 **`core` 下 `com.dtc.framework.beans/*`、`com.dtc.framework.context/*`** 中与 **`net-annotations`**、`ServerConfiguration`、`ConfigurationService` 可合并的部分迁出或删除，避免长期「假 framework 包」。
-3. **测试与文档对齐**：恢复或重写占位 / `@Disabled` 测试；**`README.md` / `删除模块.md` / `plan.md`** 已与当前 **Guice、`net-api` / `net-netty-servlet` / `net-http-mvc` 边界** 对齐（**`docs/`** 其余篇目仍建议随代码渐进更新）。
-4. **保持可编译可演进**：优先小步 PR，每步 **`mvn compile -pl core -am`**（及目标模块）通过。
+### 1. 单一写回路径
 
----
+- **原则**：凡从 Netty HTTP Pipeline 写出到客户端的对象，应与 Pipeline 编码器契约一致。
+- **实践**：业务层统一产出 `ResponseEntity`（或领域 DTO），在**紧靠 Channel 的边界**转换为 `FullHttpResponse`（或确保 Pipeline 中存在可编码 `ResponseEntity` 的专用 outbound 处理器）。
+- **避免**：在部分分支 `writeAndFlush(FullHttpResponse)`、在另一部分 `writeAndFlush(ResponseEntity)`，而 Pipeline 仅配置 Netty 标准 `HttpResponseEncoder`（只认 `HttpObject`）。
 
-## 二、阶段 A：门面与扩展（影响面大，宜分 PR）
+### 2. Filter 链语义清晰
 
-**状态（仓库当前）**：A1～A5 **主干已完成**；HTTP 与 `net-web` 解耦通过 **`net-api`**（`HttpRequestDispatching`）、**`net-netty-servlet`**（Servlet 适配）、**`net-http-mvc`**（可选 Servlet MVC + `ModuleProvider`）落地，`core` **不再** Maven 依赖 `net-web`。
+- **原则**：Filter 返回「中断」时，**不得**再执行业务链（路由、中间件、控制器）。
+- **实践**：`doFilter` 结束后只消费**一份**结果：要么来自 Filter 短路时写入的 `Response`，要么来自 `targetChain` 执行一次得到的响应。
+- **避免**：用「状态码是否为 200 且 body 是否为空」推断是否再跑一遍业务——该启发式不可靠，会导致双次执行或 Filter 失效。
 
-| 序号 | 项 | 现状（历史） | 改造方向 | 预期产出 |
-|------|----|------|----------|----------|
-| A1 | **`ExtensionLifecycleHandler`** | ~~大量 `applicationContext.getBean(...)`~~ | 改为注入 **`Injector`**… | ~~去掉对通用 `ApplicationContext` 的强依赖~~ **已完成** |
-| A2 | **`NetworkService`** | ~~仍通过 `getBean` 取核心组件~~ | 启动期持有 **`Injector`**… | **已完成**（`getInjector()` 等） |
-| A3 | **`MessageHandlerRegistry`…** | ~~依赖 `ApplicationContext`~~ | 改为 **`Injector`**… | **已完成**（含 `ComponentScanConfig(Injector)` 等） |
-| A4 | **`http-extension`** | ~~`ApplicationContext`…~~ | 扩展侧 **`Injector`**… | **已完成** |
-| A5 | **HTTP 与 `net-web`** | ~~`UnifiedHttpRequestHandler` 在 `core` 依赖 `DispatcherServlet`~~ | SPI + 集成模块 | **已完成**：契约 **`HttpRequestDispatching`**；适配 **`net-netty-servlet`**；MVC 集成 **`net-http-mvc`** |
+### 3. 与文档/架构命名对齐
 
-**风险与节奏**：A 阶段已合入主干；后续以 **B～F** 小步收尾为主，仍保持 **`mvn compile -pl core -am`**（及含 `net-http-mvc` 场景）可演进。
+- **原则**：设计文档描述「统一请求/响应模型」时，应使用代码中的真实类型名（`RequestEntity` / `ResponseEntity`），并标明**派发 SPI**（`HttpRequestDispatching`）与默认实现（`CoreRoutingHttpRequestDispatching`）。
+- **实践**：文档与 onboarding 以「队列线程 → `HttpMessageHandler` → `dispatch` → `HttpRequestHandler`」为准，避免混用已废弃别名（如 `HttpRequestEx`）。
 
----
+### 4. 「统一包装」与实现机制一致
 
-## 三、阶段 B：`ApplicationContext` 门面本身（依赖 A 的进度）
+- **原则**：若对外宣称「AOP + ResponseWrapperAdvice」，则必须在 IoC 中通过 `bindInterceptor`（或等价机制）挂到控制器/路由方法上；否则应在文档中写明**实际生效路径**（例如 `WebControllerScanner.handleReturnValue`）。
+- **实践**：二选一——**要么**补齐 AOP 注册使 `ResponseWrapperAdvice` 真实参与 HTTP 路径，**要么**将文档与 README 改为以 `WebControllerScanner` + `ApiResponseConverter` 为主叙事。
 
-**状态（仓库当前）**：B1～B3 **已完成**（单 `Injector` + 门面缓存与契约收缩；`register` 已从接口移除）。
+### 5. 异步消费与副作用
 
-| 序号 | 项 | 改造方向 | 状态 |
-|------|----|----------|------|
-| B1 | **`GuiceApplicationContexts` 子注入器 + `ApplicationContext` 绑定** | ~~子/父双 `Injector`~~ → **同一 `Injector`** 末尾追加模块绑定 `ApplicationContext`（惰性 `Provider` 指向已构造的 `GuiceApplicationContext`） | **已完成** |
-| B2 | **`getBeansOfType` / 定义名** | `getBeanDefinitionNames`、`containsBean` 仅遍历 **绑定键**并做**名集合缓存**；`getBeansOfType` 文档化 **Guice 下会 `getInstance`**（`Object.class` 慎用）；组件扫描仍以 **`Injector` + `GuiceBeans`** 为主 | **已完成** |
-| B3 | **`ApplicationContext.register(...)`** | 从接口与 `GuiceApplicationContext` **删除**；自动配置处理器已随阶段 C **整体移除** | **已完成** |
+- **原则**：`NetworkMessageConsumer` 的重试/DLQ 会改变「失败即当场回写」的语义，应在运维/文档中说明：客户端可能超时后收到异步侧效果或仅 DLQ 记录。
+- **实践**：对 HTTP 明确「是否对幂等请求重试」「DLQ 是否触发告警/补偿」策略，避免与「立即 5xx」假设冲突。
+
+### 6. 测试覆盖关键路径
+
+- **原则**：Filter 全通过、Filter 中断、200 空 body、非 200、发布队列失败、handler 异常等路径均应有单测或集成测试。
 
 ---
 
-## 四、阶段 C：自动配置与条件注解（~~已删除~~）
+## 二、问题摘要（待修复项）
 
-**决策**：Guice 下以 **`Module` / `ModuleProvider` / 显式 `bind()`** 为唯一装配扩展点，**不再保留** Spring Boot 式自动配置与 `ConditionalOn*` 条件注解栈。
-
-| 序号 | 项 | 说明 |
-|------|----|------|
-| ~~C1~~ | **`AutoConfigurationSelector`、`com.dtc.framework.beans.annotation.*`（条件注解）** | 已从 **`core`** 删除 |
-| ~~C2~~ | **`AutoConfigurationProcessor`、`AutoConfigurationLoader`、`META-INF/dtc/autoconfigure.imports`** | 已从 **`core`** 删除 |
-| ~~C3~~ | **`ConditionContextImpl`、`DefaultListableBeanFactory`** | 已删除；**`com.dtc.framework.beans.env.*`**、**`ReflectionUtils`** 等其它占位仍保留（供配置/反射路径） |
-| 附加 | **`net-annotations`**：`@AutoConfiguration`、`@EnableAutoConfiguration`、`com.dtc.annotations.condition.*`、**`com.dtc.framework.annotations.ConditionalOn*`** | 已删除，避免与已移除能力同名残留 |
+| 优先级 | 问题 | 影响 |
+|--------|------|------|
+| P0 | `HttpRequestHandler.handleRequest` 在 Filter 后可能再次调用 `processRequestInternal`，且 Filter 返回 false 后仍可能进入业务 | 逻辑错误、双次计费/双写风险、安全 Filter 可能被绕过 |
+| P0 | `HttpExtension` 错误路径 `writeAndFlush(ResponseEntity)` 与标准 `HttpResponseEncoder` 不匹配 | 编码失败或不可预期行为 |
+| P1 | 文档/README 与真实机制不一致（`ResponseWrapperAdvice` 未绑定拦截器） | 误导维护者与 Code Review |
+| P2 | 文档仍使用旧类型名与过时行号 | 降低文档可信度 |
 
 ---
 
-## 五、阶段 D：AOP / 反射适配层（技术债清理）
+## 三、修复与改造计划（分阶段）
 
-| 序号 | 项 | 改造方向 |
-|------|----|----------|
-| D1 | **`ReflectiveMethodInvocationAdapter` + `ValidationModule` 动态代理** | 与 **`SmartTransactionInterceptor`** 对齐：直接实现 **`org.aopalliance.intercept.MethodInterceptor`**，去掉 `Object` / `Proxy` 中间层 |
-| D2 | **`TransactionInterceptor`、`DistributedTransactionInterceptor`** | 若与 **`PersistenceModule`** 中 **Smart** 路径重复，评估合并或只保留一条事务链 |
-| D3 | **`PostConstructModule` + `javax.annotation.PostConstruct`** | **已完成**：已迁 **`jakarta.annotation.PostConstruct`**（`PostConstructModule` / `MessageHandlerInitializer`）；可选后续为降低 `TypeListener` 扫描成本再评估 Guice 扩展 |
+### 阶段 A：行为修复（最小改动，优先上线）
 
----
+**目标**：消除双次执行与 Filter 绕过；统一错误写回类型。
 
-## 六、阶段 E：配置与 `@Value`（能力补全）
+1. **`HttpRequestHandler.handleRequest` 重构（P0）**
+   - 删除「`statusCode != 200 || body 非空` 则 return，否则再调 `processRequestInternal`」的分支。
+   - 约定：`filterRegistry.doFilter` 完成后，**仅**使用 `finalResponse[0]`（或由 Filter 在短路时显式填充的同一引用）作为唯一出口。
+   - 若需支持「Filter 仅修改 response 而不调 target」：应在 Filter 契约中明确（例如中断时必须设置非占位响应），或在 `DefaultFilterChain` 中在 `return false` 时携带标志位，**禁止**在无 `targetChain` 执行时再次调用业务方法。
+   - 交付：单元测试覆盖——无 Filter、Filter 全通过、Filter 返回 false、200+空 body、201+body。
 
-| 序号 | 项 | 改造方向 |
-|------|----|----------|
-| E1 | **`ValueInjectionTest`（当前 `@Disabled`）** | 实现 **`@Value` 等价策略**：Guice **`@Provides` + 显式绑定**、或从 **`ConfigurationService`** 绑定到配置 POJO |
-| E2 | **`HttpServiceConfiguration` 等 `@ConfigurationProperties`** | 与 **`ConfigurationService` / YAML** 的填充路径对齐；缺则补 **启动时绑定或初始化** |
+2. **`HttpExtension` 错误响应与 `onException`（P0）**
+   - 将 `sendErrorResponse`、`onException` 中的 `ResponseEntity` 在写出前转为 `FullHttpResponse`（抽取与 `HttpMessageHandler.convertToNettyResponse` 共用的工具方法，避免重复逻辑）。
+   - 或：在 HTTP Pipeline 增加 `MessageToMessageEncoder`/`ChannelOutboundHandler`，仅用于 `ResponseEntity` → `FullHttpResponse`，且与现有编码器顺序文档化。
+   - 推荐前者（共用转换），Pipeline 保持简单。
 
----
+3. **回归验证**
+   - 手工或自动化：发布队列失败、handler 内异常、`onException` 路径均能收到合法 HTTP 响应。
 
-## 七、阶段 F：测试恢复与 CI
-
-| 序号 | 项 | 说明 |
-|------|----|------|
-| F1 | **`net-persistent`：`JdbcRepositoryTest`、`TransactionTest`（占位）** | 用 **`Guice.createInjector` + H2 + 事务相关 Module** 重写最小 CRUD / 回滚 |
-| F2 | **`net-web`：`WebPersistenceIntegrationTest`（占位）** | 用 **`Injector` + `DispatcherServlet`** 或等价最小集成重写 |
-| F3 | **全量 `mvn test` / `test-compile`** | 修复与迁移无关的历史失败用例，统一 CI 口径 |
+**预估**：1～2 人日（含测试）。
 
 ---
 
-## 八、阶段 G：文档与对外叙事
+### 阶段 B：一致性与可维护性（中风险）
 
-| 序号 | 项 | 状态 / 说明 |
-|------|-----|----------------|
-| G1 | 更新 **`README.md`** 中仍描述「自研 IoC / net-beans」的章节 | **进行中**：**`README.md` / `删除模块.md` / `plan.md`** 已与 Guice、`net-api` / `net-netty-servlet` / `net-http-mvc` 对齐；已补充 **Protobuf/gRPC 与 `@GrpcGenerated` / 无 `javax.annotation-api`** 说明；**`docs/`** 仍建议逐项对照 |
-| G2 | **`docs/`** 架构图、启动序列中若仍写 `AnnotationConfigApplicationContext`，改为 **Guice + 门面** | 待办 |
-| G3 | **`NET_API_DEPENDENCY_ANALYSIS.md`、`GUICE_MIGRATION_FEASIBILITY.md`** 与当前 `framework` 模块列表对齐或标注「历史稿」 | **部分完成**：**`GUICE_MIGRATION_FEASIBILITY.md`** 文首已标注历史稿；**`NET_API_DEPENDENCY_ANALYSIS.md`** 仍待对照或标注 |
-| G4 | **Protobuf / gRPC 代码生成与 `javax.annotation`** | **已完成**：父 POM 升级 **`protobuf` 4.29.x**、**`grpc-java` 1.74.x**；`protoc-gen-grpc-java` 与运行时对齐；存根使用 **`@io.grpc.stub.annotations.GrpcGenerated`**，**`core` 已移除 `javax.annotation-api`**；`xolstice/protobuf-maven-plugin` 保留 **`@generated=omit`** 以兼容旧插件默认行为 |
+**目标**：文档、README 与代码机制一致；可选收敛「包装」实现。
 
----
+1. **文档更新（P1）**
+   - 更新 `HTTP_REQUEST_PROCESSING_LOGIC.md`（及 `HTTP_PROCESSING_FLOW_UPDATE.md` 若仍存在）：`RequestEntity`/`ResponseEntity`、`HttpRequestDispatching`、成功/错误均经 `FullHttpResponse` 写出；修正流程图。
+   - 说明 `NetworkMessageConsumer` 重试/DLQ 对 HTTP 的语义。
 
-## 九、建议执行顺序（简版）
+2. **`ResponseWrapperAdvice` 决策（二选一）**
+   - **方案 B1**：在合适 `AbstractModule` 中 `bindInterceptor`，使带注解的控制器方法经 `ResponseWrapperAdvice`，并与 `WebControllerScanner.handleReturnValue` 去重（避免双重包装）。
+   - **方案 B2**：不启用全局 AOP，文档统一改为「`WebControllerScanner` + `ApiResponseConverter` + `I18nMessageHandler`」，`ResponseWrapperAdvice` 标记为可选/实验或删除未使用绑定。
+   - 建议在架构评审会选定其一并写入 `README.md`。
 
-1. ~~**A1 → A5**（扩展与消息 / Web 扫描 / HTTP 与 `net-web` 解耦）~~ — **主干已完成**。  
-2. ~~**B1～B3**（`ApplicationContext` 门面：单 `Injector`、`register` 移除、名缓存）~~ — **已完成**。  
-3. **D1**（校验拦截器直写 AOP Alliance）— 相对独立、风险低。  
-4. ~~**C1～C3**（自动配置 / 条件注解）~~ — **已删除**，扩展请用 **`ModuleProvider`**。  
-5. **F1～F3**（测试与 CI）。  
-6. **E\*、G\*** — 随主链稳定后收尾（**G** 含 README / `删除模块.md` / `docs` 与 Guice、模块边界对齐；**G4** 工具链与 Jakarta 对齐见上表）。
+**预估**：1～3 人日（视 B1/B2 与去重范围而定）。
 
 ---
 
-## 十、参考文档
+### 阶段 C：增强与长期优化（可选）
 
-- **`删除模块.md`**：已删除模块清单、当前迁移快照（第十一节）。  
-- **`docs/TCP_REQUEST_PROCESSING_LOGIC.md`、`docs/ARCHITECTURE_MERMAID.md`**：禁止误删的主链路说明。
+1. **Filter 与 `ResponseEntity` 占位模型**
+   - 评估是否引入「未处理 / 已处理」显式状态，替代「默认 200 空 body」占位，减少 Filter 误用。
+
+2. **指标与观测**
+   - 对 DLQ、重试次数、双次处理（修复后应为 0）增加 metric 或日志采样，防止回归。
+
+3. **集成测试**
+   - 端到端：Netty 启动 → HTTP 客户端 → 断言状态码与 body；覆盖 Filter 短路。
+
+**预估**：按排期滚动。
 
 ---
 
-*计划随仓库演进更新；实施前请以当前分支与编译结果为准。*
+## 四、验收标准（阶段 A 完成即视为本轮达标）
+
+- [ ] 任意请求路径下，`processRequestInternal` 对同一 `RequestEntity` **最多执行一次**。
+- [ ] Filter `doFilter` 返回 `false` 后，**不**再执行路由/控制器。
+- [ ] `HttpExtension` 队列发布失败、`onException`、`sendErrorResponse` 写出的均为 Pipeline 可编码的 **`FullHttpResponse`**（或与明确注册的编码器一致）。
+- [ ] 新增/更新单测覆盖上述场景；CI 通过。
+
+---
+
+## 五、建议排期
+
+| 周次 | 内容 |
+|------|------|
+| 第 1 周 | 阶段 A：`HttpRequestHandler` + `HttpExtension` + 单测 + CI |
+| 第 2 周 | 阶段 B：文档 + ResponseWrapper 决策与落地 |
+|  backlog | 阶段 C |
+
+---
+
+## 六、参考文件（实施时优先打开）
+
+- `core/src/main/java/com/dtc/core/network/http/HttpRequestHandler.java`
+- `extensions/http-extension/src/main/java/com/dtc/http/HttpExtension.java`
+- `core/src/main/java/com/dtc/core/messaging/handler/HttpMessageHandler.java`
+- `core/src/main/java/com/dtc/core/network/netty/PipelineConfigurer.java`
+- `core/src/main/java/com/dtc/core/web/filter/DefaultFilterChain.java`
+- `HTTP_REQUEST_PROCESSING_LOGIC.md`

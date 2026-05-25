@@ -90,14 +90,8 @@ public class ApiResponseConverter {
      */
     @NotNull
     private <T> String serializeBusinessResponse(@NotNull ResponseEntity<T> entity) throws Exception {
-        Map<String, Object> json = new HashMap<>();
-        json.put("code", entity.getBusinessCode());
-        json.put("msg", entity.getMessage());
-        json.put("data", entity.getBody());
-        if (entity.getErrors() != null && !entity.getErrors().isEmpty()) {
-            json.put("errors", entity.getErrors());
-        }
-        return objectMapper.writeValueAsString(json);
+        ApiResponse<T> apiResponse = ApiResponse.fromResponseEntity(entity);
+        return objectMapper.writeValueAsString(apiResponse);
     }
     
     /**
@@ -117,8 +111,7 @@ public class ApiResponseConverter {
     @NotNull
     private ResponseEntity<String> createFallbackResponse(int statusCode, @NotNull String message) {
         try {
-            String jsonBody = String.format("{\"code\":%d,\"msg\":\"%s\",\"data\":null}", 
-                statusCode, message);
+            String jsonBody = objectMapper.writeValueAsString(ApiResponse.fail(statusCode, message));
             
             Map<String, Object> protocolAttributes = new HashMap<>();
             protocolAttributes.put("statusCode", statusCode);

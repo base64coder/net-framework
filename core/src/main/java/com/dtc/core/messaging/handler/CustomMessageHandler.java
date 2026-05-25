@@ -12,6 +12,7 @@ import com.dtc.api.annotations.NotNull;
 import com.dtc.api.annotations.Nullable;
 import com.dtc.core.messaging.MessageHandlerRegistry;
 import com.dtc.core.messaging.NetworkMessageEvent;
+import com.dtc.core.network.exception.NetworkMessageExceptionSupport;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
@@ -29,10 +30,14 @@ public class CustomMessageHandler {
     private static final Logger log = LoggerFactory.getLogger(CustomMessageHandler.class);
 
     private final MessageHandlerRegistry messageHandlerRegistry;
+    private final NetworkMessageExceptionSupport exceptionSupport;
 
     @Inject
-    public CustomMessageHandler(@Nullable MessageHandlerRegistry messageHandlerRegistry) {
+    public CustomMessageHandler(
+            @Nullable MessageHandlerRegistry messageHandlerRegistry,
+            @NotNull NetworkMessageExceptionSupport exceptionSupport) {
         this.messageHandlerRegistry = messageHandlerRegistry;
+        this.exceptionSupport = exceptionSupport;
     }
 
     /**
@@ -99,7 +104,7 @@ public class CustomMessageHandler {
 
         } catch (Exception e) {
             log.error("❌ Error processing Custom ByteBuf message", e);
-            sendErrorResponse(ctx, "Error processing custom message: " + e.getMessage());
+            sendErrorResponse(ctx, e);
         }
     }
 
@@ -118,7 +123,7 @@ public class CustomMessageHandler {
 
         } catch (Exception e) {
             log.error("❌ Error processing Custom byte array message", e);
-            sendErrorResponse(ctx, "Error processing custom message: " + e.getMessage());
+            sendErrorResponse(ctx, e);
         }
     }
 
@@ -156,7 +161,7 @@ public class CustomMessageHandler {
 
         } catch (Exception e) {
             log.error("❌ Error processing Custom string message", e);
-            sendErrorResponse(ctx, "Error processing custom message: " + e.getMessage());
+            sendErrorResponse(ctx, e);
         }
     }
 
@@ -389,24 +394,21 @@ public class CustomMessageHandler {
     /**
      * 发送错误响应
      */
-    private void sendErrorResponse(@NotNull ChannelHandlerContext ctx, @NotNull String errorMessage) {
+    private void sendErrorResponse(@NotNull ChannelHandlerContext ctx, @NotNull Throwable error) {
         try {
-            sendCustomResponse(ctx, "ERROR", errorMessage);
+            String json = new String(exceptionSupport.toErrorPayload("CUSTOM", error), StandardCharsets.UTF_8);
+            sendCustomResponse(ctx, "ERROR", json);
         } catch (Exception e) {
             log.error("❌ Failed to send error response to Custom client: {}", ctx.channel().remoteAddress(), e);
         }
     }
 
-    /**
-     * 处理错误
-     */
     private void handleError(@NotNull NetworkMessageEvent event, @NotNull Exception error) {
         log.error("🔴 Error handling Custom message: {}", event.getEventId(), error);
-
         try {
             ChannelHandlerContext ctx = event.getChannelContext();
             if (ctx != null && ctx.channel().isActive()) {
-                sendErrorResponse(ctx, "Internal server error");
+                sendErrorResponse(ctx, error);
             }
         } catch (Exception e) {
             log.error("❌ Failed to send error response to Custom client", e);
