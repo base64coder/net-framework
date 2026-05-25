@@ -1,6 +1,8 @@
 package com.dtc.core.messaging.handler;
 
 import java.util.HashMap;
+import java.util.Map;
+import java.util.Objects;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -181,29 +183,41 @@ public class TcpMessageHandler {
             return "";
         }
         if (result instanceof ResponseEntity<?> responseEntity) {
-            @SuppressWarnings("unchecked")
-            ResponseEntity<String> asString = toStringEntity(responseEntity);
-            ResponseEntity<String> finalized = responseEnvelopeSupport.finalize(request, asString);
-            String body = finalized.getBody();
-            return body != null ? body : "";
+            return bodyFromFinalized(request, toStringEntity(responseEntity));
         }
         if (result instanceof String s) {
             return s;
         }
-        ResponseEntity<Object> wrapped = ResponseEntity.ok(result);
-        @SuppressWarnings("unchecked")
-        ResponseEntity<String> asString = toStringEntity(wrapped);
-        ResponseEntity<String> finalized = responseEnvelopeSupport.finalize(request, asString);
+        return bodyFromFinalized(request, toStringEntity(ResponseEntity.ok(result)));
+    }
+
+    @NotNull
+    private String bodyFromFinalized(
+            @NotNull RequestEntity<String> request,
+            @NotNull ResponseEntity<String> candidate) {
+        ResponseEntity<String> finalized = responseEnvelopeSupport.finalize(request, candidate);
+        if (finalized == null) {
+            finalized = candidate;
+        }
         String body = finalized.getBody();
-        return body != null ? body : result.toString();
+        return body != null ? body : "";
     }
 
     @NotNull
     private static ResponseEntity<String> toStringEntity(@NotNull ResponseEntity<?> source) {
         Object body = source.getBody();
         String text = body != null ? (body instanceof String s ? s : body.toString()) : null;
-        return new ResponseEntity.Builder<String>(source)
+        return new ResponseEntity.Builder<String>()
+                .statusCode(source.getStatusCode())
+                .statusMessage(source.getStatusMessage())
+                .headers(source.getHeaders())
+                .businessCode(source.getBusinessCode())
+                .message(source.getMessage())
+                .errors(source.getErrors())
+                .contentType(source.getContentType())
+                .timestamp(source.getTimestamp())
                 .protocol(source.getProtocol() != null ? source.getProtocol() : "TCP")
+                .protocolAttributes(source.getProtocolAttributes())
                 .body(text)
                 .build();
     }
@@ -212,15 +226,18 @@ public class TcpMessageHandler {
     private RequestEntity<String> buildRequest(
             @NotNull NetworkMessageEvent event,
             @NotNull String body) {
-        RequestEntity<String> base = exceptionSupport.requestFromEvent(event);
+        RequestEntity<String> base = Objects.requireNonNull(
+                exceptionSupport.requestFromEvent(event),
+                "requestFromEvent must not return null");
+        Map<String, Object> attrs = base.getProtocolAttributes();
         return new RequestEntity.Builder<String>()
                 .protocol("TCP")
-                .path(base.getPath())
-                .headers(base.getHeaders())
+                .path(base.getPath() != null ? base.getPath() : "/")
+                .headers(base.getHeaders() != null ? base.getHeaders() : new HashMap<>())
                 .body(body)
                 .clientId(base.getClientId())
-                .timestamp(base.getTimestamp())
-                .protocolAttributes(new HashMap<>(base.getProtocolAttributes()))
+                .timestamp(base.getTimestamp() > 0 ? base.getTimestamp() : System.currentTimeMillis())
+                .protocolAttributes(attrs != null ? new HashMap<>(attrs) : new HashMap<>())
                 .build();
     }
 

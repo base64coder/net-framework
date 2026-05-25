@@ -862,15 +862,30 @@ public class ExtensionLifecycleHandler {
             if (metadata != null) {
                 return metadata;
             }
-            // 如果扩展没有实现 getMetadata，创建一个默认的
+            return buildFallbackMetadata();
+        }
+
+        /**
+         * 扩展未实现 {@code getMetadata()} 时的默认元数据（保证非 null）。
+         */
+        @NotNull
+        private ExtensionMetadata buildFallbackMetadata() {
+            String id = nonNullString(invokeMethod("getId", String.class, extensionId), extensionId);
+            String name = nonNullString(invokeMethod("getName", String.class, extensionId), extensionId);
+            String version = nonNullString(invokeMethod("getVersion", String.class, "1.0.0"), "1.0.0");
             return ExtensionMetadata.builder()
-                    .id(getId())
-                    .name(getName())
-                    .version(getVersion())
+                    .id(id)
+                    .name(name)
+                    .version(version)
                     .author(getAuthor())
                     .priority(getPriority())
                     .startPriority(getStartPriority())
                     .build();
+        }
+
+        @NotNull
+        private static String nonNullString(@Nullable String value, @NotNull String fallback) {
+            return value != null ? value : fallback;
         }
         
         @Override
