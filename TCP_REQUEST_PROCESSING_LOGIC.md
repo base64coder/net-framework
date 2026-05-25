@@ -4,13 +4,15 @@
 
 TCP 请求处理采用**异步消息队列**架构，通过 Disruptor 高性能队列实现消息的异步处理和分发。
 
-**最后更新**: 2025.12.17
+**最后更新**: 2026.05.25
 
 **最新更新**：
 
-- ✅ 支持统一实体类（RequestEntity/ResponseEntity）
-- ✅ 支持统一异常处理（GlobalExceptionHandler）
-- ✅ 支持统一响应包装（ResponseWrapperAdvice）
+- ✅ `protocolType` 统一为 `TCP`，Consumer 支持大小写别名
+- ✅ Netty TCP Pipeline 仅保留长度域编解码（去掉二次 SimpleMessageDecoder）
+- ✅ 应用层帧由 `TcpFraming` 统一组包/拆包
+- ✅ `RequestEntity` / `ResponseEntity` / `ApiException` 在数据消息路径落地
+- ✅ 错误响应为 JSON 信封（`NetworkMessageExceptionSupport` + i18n）
 
 ## 完整处理流程
 
@@ -23,7 +25,7 @@ TcpExtension.onConnect(ChannelHandlerContext ctx, String clientId)
   ↓
 - 记录活跃连接
 - 通过协议处理器处理连接
-- 发送欢迎消息（可选）
+- 发送欢迎消息（`TcpMessageHelper.sendDataResponse`，类型 0x02）
 ```
 
 **关键代码位置：**
@@ -69,32 +71,39 @@ NetworkMessageConsumer.consume(NetworkMessageEvent event)
 
 ### 4. TCP 消息处理阶段
 
-#### 4.1 消息类型识别
+#### 4.1 Netty Pipeline（长度域）
 
 ```
-TcpMessageHandler.handleMessage(NetworkMessageEvent event)
-  ↓
-判断消息类型：
-  - ByteBuf → handleByteBufMessage()
-  - byte[] → handleByteArrayMessage() → handleByteBufMessage()
+configureTcpPipeline()
+  ├─ LengthFieldBasedFrameDecoder  // 剥离 4 字节长度前缀
+  └─ LengthFieldPrepender          // 出站自动添加长度前缀
 ```
+
+**注意**：TCP 不再挂载 `SimpleMessageDecoder`，避免与长度域重复拆包。
 
 #### 4.2 消息格式解析
 
-TCP 消息采用**自定义二进制协议**：
+**线上完整帧**（客户端发送）：
 
 ```
-消息格式：
-┌─────────────────┬─────────────────┬─────────────────┐
-│  消息头 (4字节)  │  消息类型 (1字节) │  消息体 (N字节)  │
-│  (消息体长度)    │                 │                 │
-└─────────────────┴─────────────────┴─────────────────┘
-
-示例：
-- 消息头：0x00000005 (表示消息体长度为5字节)
-- 消息类型：0x02 (数据消息)
-- 消息体：实际数据内容
+┌──────────────┬──────────────────────────────┐
+│ 长度 (4B)    │  应用载荷 = [类型 1B][数据 N B] │
+│ = 类型+数据  │                              │
+└──────────────┴──────────────────────────────┘
 ```
+
+**到达 `TcpMessageHandler` 时**（长度已由 Netty 剥离）：
+
+```
+┌──────────────┬──────────────┐
+│  类型 (1B)   │  数据 (N B)  │
+└──────────────┴──────────────┘
+```
+
+示例（数据消息 "hello"）：
+
+- 线上：`[00 00 00 06][02][hello]`（长度 6 = 1 字节类型 + 5 字节数据）
+- Handler 收到：`[02][hello]`
 
 **消息类型定义：**
 
@@ -131,22 +140,19 @@ handleDataMessage(ChannelHandlerContext ctx, ByteBuf messageBody)
   ↓
 读取数据内容 (UTF-8 字符串)
   ↓
-可选：转换为 RequestEntity（通过 ProtocolExtensionRegistry）
+构建 RequestEntity（NetworkMessageExceptionSupport.requestFromEvent + body）
   ↓
 MessageHandlerRegistry.findHandler("TCP", dataString)
   ↓
-如果找到注解驱动的处理器：
-  ├─ @TcpHandler("command") 注解的方法
-  ├─ 可能返回 ResponseEntity（统一实体类）
-  ├─ 可能返回普通对象（自动包装为 ResponseEntity）
-  ├─ 可能抛出异常（统一异常处理）
-  └─ ResponseWrapperAdvice 拦截并包装返回值（如果通过 AOP）
+handler.invoke(ctx, dataString)
   ↓
-handler.invoke(ctx, dataString)  // 调用用户定义的处理器
+返回值处理（ResponseEnvelopeSupport.finalize）：
+  ├─ ResponseEntity → JSON 信封 body
+  ├─ String → 原样作为数据体
+  ├─ 其他对象 → 包装为 ResponseEntity 后序列化
+  └─ 异常 → NetworkMessageExceptionSupport → 0x04 JSON 错误帧
   ↓
-如果返回 ResponseEntity：
-  ├─ 转换为 ByteBuf（JSON 序列化）
-  └─ 发送响应
+TcpFraming.writeData(ctx, body)  // 出站由 LengthFieldPrepender 加长度前缀
 ```
 
 **注解驱动示例：**
@@ -154,29 +160,24 @@ handler.invoke(ctx, dataString)  // 调用用户定义的处理器
 ```java
 @TcpHandler("hello")
 public void handleHello(ChannelHandlerContext ctx, String message) {
-    // 处理 "hello" 命令
-    sendResponse(ctx, "Hello from server!");
+    tcpMessageHelper.sendDataResponse(ctx, "Hello from server!");
+}
+
+@TcpHandler("api")
+public ResponseEntity<String> handleApi(ChannelHandlerContext ctx, String message) {
+    return ResponseEntity.ok("{\"ok\":true}");
 }
 ```
 
 #### 5.2 默认处理
 
-```
-如果未找到注解驱动的处理器：
-  ↓
-使用默认 Echo 处理器
-  ↓
-构造响应消息：
-  - 消息头：响应数据长度
-  - 消息类型：0x02 (数据响应)
-  - 消息体："Echo: " + 原始数据
-  ↓
-ctx.writeAndFlush(response)
-```
+未命中 `@TcpHandler` 时：`TcpFraming.writeData(ctx, "Echo: " + dataString)`。
 
 **关键代码位置：**
 
-- `core/src/main/java/com/dtc/core/messaging/handler/TcpMessageHandler.java:187-231`
+- `core/src/main/java/com/dtc/core/messaging/handler/TcpMessageHandler.java`
+- `core/src/main/java/com/dtc/core/network/tcp/TcpFraming.java`
+- `core/src/main/java/com/dtc/core/network/tcp/TcpMessageHelper.java`
 
 ### 6. 其他消息类型处理
 
@@ -185,11 +186,7 @@ ctx.writeAndFlush(response)
 ```
 handleHeartbeatMessage()
   ↓
-构造心跳响应：
-  - 消息头：1 (消息体长度)
-  - 消息类型：0x01 (心跳响应)
-  ↓
-ctx.writeAndFlush(response)
+TcpFraming.writeHeartbeatAck(ctx)  // 载荷 [0x01]，长度域由 Prepender 添加
 ```
 
 #### 6.2 控制消息 (0x03)
@@ -226,17 +223,17 @@ handleError(NetworkMessageEvent event, Exception error)
 记录错误日志
   ↓
 如果连接仍然活跃：
-  └─ sendErrorResponse(ctx, "Internal server error")
+  └─ TcpFraming.writeError(ctx, JSON)  // GlobalExceptionHandler + i18n
 ```
 
 #### 7.2 错误响应格式
 
 ```
-错误响应消息：
-  - 消息头：错误消息长度
-  - 消息类型：0x04 (错误消息)
-  - 消息体："ERROR: " + 错误信息
+线上帧：[4B 长度][0x04][JSON 信封 body]
+JSON 示例：{"code":500,"msg":"...","data":null}
 ```
+
+`TcpExtension` 在入队失败等场景亦通过 `TcpMessageHelper.sendErrorResponse` 发送相同格式。
 
 ### 8. 连接断开处理
 
@@ -339,14 +336,11 @@ TcpExtension.onDisconnect(ChannelHandlerContext ctx, String clientId)
 - **职责**: Disruptor 消费者，从队列中取出消息并分发到对应的协议处理器
 - **特点**: 支持重试机制、死信队列、统计信息收集
 
-### 4. TcpMessageHandler
+### 4. TcpMessageHandler / TcpFraming / TcpMessageHelper
 
-- **位置**: `core/src/main/java/com/dtc/core/messaging/handler/TcpMessageHandler.java`
-- **职责**: TCP 消息的具体处理逻辑
-- **特点**:
-  - 支持多种消息类型（心跳、数据、控制、错误）
-  - 支持注解驱动的处理器
-  - 提供默认 Echo 处理
+- **TcpMessageHandler**: Disruptor 消费侧业务分发、注解路由、统一响应/异常
+- **TcpFraming**: 应用层 `[类型][数据]` 读写（与长度域编解码配合）
+- **TcpMessageHelper**: 扩展与 `@TcpHandler` 内发送响应/错误的便捷 API
 
 ### 5. MessageHandlerRegistry
 
@@ -356,24 +350,18 @@ TcpExtension.onDisconnect(ChannelHandlerContext ctx, String clientId)
 
 ## 消息协议格式
 
-### 请求消息格式
+### 请求消息格式（线上）
 
 ```
 ┌──────────────┬──────────────┬──────────────┐
-│  Header (4B)  │  Type (1B)   │  Body (N B)  │
-│  Body Length  │  Message Type│  Data        │
+│  Length (4B) │  Type (1B)   │  Body (N B)  │
+│  = 1 + N     │  Message Type│  UTF-8 等    │
 └──────────────┴──────────────┴──────────────┘
 ```
 
-### 响应消息格式
+### 响应消息格式（线上）
 
-```
-┌──────────────┬──────────────┬──────────────┐
-│  Header (4B)  │  Type (1B)   │  Body (N B)  │
-│  Body Length  │  Response    │  Response    │
-│               │  Type        │  Data        │
-└──────────────┴──────────────┴──────────────┘
-```
+与请求相同；数据消息成功时 Type=0x02，错误时 Type=0x04 且 Body 为 JSON 信封。
 
 ### 消息类型定义
 
@@ -441,25 +429,23 @@ public class TcpController {
 2. **协议扩展**: 可以通过 `TcpProtocolHandler` 扩展协议处理逻辑
 3. **连接管理**: 可以通过 `TcpConnectionManager` 扩展连接管理功能
 
-## 🆕 最新更新（2025.12.17）
+## 🆕 最新更新（2026.05.25）
 
-### 统一实体类支持
+### 协议与 Pipeline
 
-- ✅ **RequestEntity** - 协议无关的通用请求实体，支持 TCP 协议扩展
-- ✅ **ResponseEntity** - 协议无关的通用响应实体，支持业务字段
-- ✅ **协议扩展机制** - ProtocolExtensionRegistry 支持双向转换
+- TCP Pipeline **仅** `LengthFieldBasedFrameDecoder` + `LengthFieldPrepender`
+- 应用层协议常量与工具：`TcpFraming`（`TYPE_DATA=0x02` 等）
 
-### 统一异常处理
+### 统一实体与异常（TCP 数据消息已落地）
 
-- ✅ **GlobalExceptionHandler** - 协议无关的统一异常处理器
-- ✅ **统一返回 ResponseEntity** - 所有异常都转换为 ResponseEntity 格式
-- ✅ **国际化支持** - I18nMessageHandler 处理异常消息的国际化
+- **RequestEntity**：由 `NetworkMessageExceptionSupport.requestFromEvent` 构建
+- **ResponseEntity / 普通对象**：经 `ResponseEnvelopeSupport.finalize` 序列化为 JSON 后作为 0x02 帧体
+- **ApiException**：`handler.invoke` 或处理链异常 → `NetworkMessageExceptionSupport` → 0x04 JSON 错误帧
 
-### 统一响应包装
+### 说明
 
-- ✅ **ResponseWrapperAdvice** - 自动包装返回值为 ResponseEntity
-- ✅ **协议无关** - 支持所有协议，包括 TCP
-- ✅ **国际化处理** - 自动处理响应消息的国际化
+- **ResponseWrapperAdvice** 仍主要用于 HTTP Controller AOP；TCP 注解处理器在 `TcpMessageHandler` 内显式收尾，不依赖 Guice AOP 拦截。
+- **ProtocolExtensionRegistry** 双向转换仍为 HTTP 等协议的主要扩展点，TCP 当前以 `RequestEntity` 轻量构建为主。
 
 ## 总结
 
@@ -469,8 +455,8 @@ TCP 请求处理采用**异步消息队列架构**，通过 Disruptor 实现高�
 2. **消息接收** → 发布到 Disruptor 队列
 3. **队列分发** → NetworkMessageConsumer 根据协议类型分发
 4. **消息处理** → TcpMessageHandler 解析消息并处理
-5. **统一异常处理** → GlobalExceptionHandler 统一处理异常（如果发生）
-6. **统一响应包装** → ResponseWrapperAdvice 自动包装为 ResponseEntity
-7. **响应发送** → 构造响应消息并发送回客户端
+5. **统一异常处理** → `NetworkMessageExceptionSupport` / `GlobalExceptionHandler`
+6. **统一响应包装** → `ResponseEnvelopeSupport`（TCP 数据消息返回值）
+7. **响应发送** → `TcpFraming` + `LengthFieldPrepender` 回写客户端
 
-支持**注解驱动**和**默认处理**两种方式，提供了灵活的消息处理机制。同时支持统一实体类、统一异常处理和统一响应包装，确保与其他协议的一致性。
+支持**注解驱动**和**默认 Echo** 两种方式，并与 HTTP 共用业务码、i18n 与 JSON 信封格式。

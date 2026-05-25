@@ -1,6 +1,7 @@
 package com.dtc.core.messaging;
 
 import com.dtc.api.annotations.NotNull;
+import com.dtc.api.annotations.Nullable;
 import com.dtc.core.messaging.handler.CustomMessageHandler;
 import com.dtc.core.messaging.handler.HttpMessageHandler;
 import com.dtc.core.messaging.handler.MqttMessageHandler;
@@ -103,6 +104,7 @@ public class NetworkMessageConsumer implements QueueConsumer<NetworkMessageEvent
         protocolHandlers.put("WSS", webSocketMessageHandler::handleMessage);
         protocolHandlers.put("MQTT", mqttMessageHandler::handleMessage);
         protocolHandlers.put("TCP", tcpMessageHandler::handleMessage);
+        protocolHandlers.put("tcp", tcpMessageHandler::handleMessage);
         protocolHandlers.put("UDP", udpMessageHandler::handleMessage);
         protocolHandlers.put("Custom", customMessageHandler::handleMessage);
     }
@@ -133,7 +135,7 @@ public class NetworkMessageConsumer implements QueueConsumer<NetworkMessageEvent
                 return;
             }
 
-            Consumer<NetworkMessageEvent> handler = protocolHandlers.get(protocolType);
+            Consumer<NetworkMessageEvent> handler = resolveProtocolHandler(protocolType);
             if (handler == null) {
                 log.warn("No handler found for protocol: {}", protocolType);
                 sendToDLQ(event, "No handler for protocol: " + protocolType, retryCount);
@@ -167,6 +169,20 @@ public class NetworkMessageConsumer implements QueueConsumer<NetworkMessageEvent
         }
     }
     
+    @Nullable
+    private Consumer<NetworkMessageEvent> resolveProtocolHandler(@NotNull String protocolType) {
+        Consumer<NetworkMessageEvent> handler = protocolHandlers.get(protocolType);
+        if (handler != null) {
+            return handler;
+        }
+        for (Map.Entry<String, Consumer<NetworkMessageEvent>> entry : protocolHandlers.entrySet()) {
+            if (entry.getKey().equalsIgnoreCase(protocolType)) {
+                return entry.getValue();
+            }
+        }
+        return null;
+    }
+
     /**
      * ✅ 安排重试（指数退避）
      */

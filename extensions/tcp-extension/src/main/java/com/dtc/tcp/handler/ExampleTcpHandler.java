@@ -37,7 +37,7 @@ public class ExampleTcpHandler {
     @TcpHandler("ping")
     public void handlePing(ChannelHandlerContext ctx, String data) {
         log.info("Received ping, responding with pong");
-        tcpMessageHelper.sendResponse(ctx, "pong");
+        tcpMessageHelper.sendDataResponse(ctx, "pong");
     }
     
     /**
@@ -46,7 +46,7 @@ public class ExampleTcpHandler {
     @TcpHandler("hello")
     public void handleHello(ChannelHandlerContext ctx, String data) {
         log.info("Received hello");
-        tcpMessageHelper.sendResponse(ctx, "Hello from TCP Server!");
+        tcpMessageHelper.sendDataResponse(ctx, "Hello from TCP Server!");
     }
     
     /**
@@ -56,7 +56,7 @@ public class ExampleTcpHandler {
     public void handleLogin(ChannelHandlerContext ctx, String data) {
         String username = data.substring(6); // Remove "login:" prefix
         log.info("User {} is logging in", username);
-        tcpMessageHelper.sendResponse(ctx, "Login successful: " + username);
+        tcpMessageHelper.sendDataResponse(ctx, "Login successful: " + username);
     }
     
     /**
@@ -65,6 +65,6 @@ public class ExampleTcpHandler {
     @TcpHandler
     public void handleDefault(ChannelHandlerContext ctx, String data) {
         log.debug("Received default message: {}", data);
-        tcpMessageHelper.sendResponse(ctx, "Echo: " + data);
+        tcpMessageHelper.sendDataResponse(ctx, "Echo: " + data);
     }
 }

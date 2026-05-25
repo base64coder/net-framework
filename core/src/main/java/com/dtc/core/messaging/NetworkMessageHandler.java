@@ -50,7 +50,7 @@ public class NetworkMessageHandler {
 
             // 创建网络消息事件并放入队列
             NetworkMessageEvent event = NetworkMessageEvent.builder()
-                    .protocolType("tcp") // 默认协议类型
+                    .protocolType("TCP")
                     .message(message)
                     .messageType(message.getClass().getSimpleName())
                     .messageSize(message.getSerializedSize())

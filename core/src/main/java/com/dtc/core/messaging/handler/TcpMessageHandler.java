@@ -1,6 +1,6 @@
 package com.dtc.core.messaging.handler;
 
-import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -12,17 +12,17 @@ import com.dtc.api.annotations.NotNull;
 import com.dtc.api.annotations.Nullable;
 import com.dtc.core.messaging.MessageHandlerRegistry;
 import com.dtc.core.messaging.NetworkMessageEvent;
+import com.dtc.core.network.RequestEntity;
+import com.dtc.core.network.ResponseEntity;
 import com.dtc.core.network.exception.NetworkMessageExceptionSupport;
+import com.dtc.core.network.response.ResponseEnvelopeSupport;
+import com.dtc.core.network.tcp.TcpFraming;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
 
 /**
- * TCP 消息处理器
- * 负责处理 TCP 协议类型的消息，从Disruptor队列接收并分发处理
- * 
- * @Author Jun Liu
- * @Date 2025.12.15
+ * TCP 消息处理器：应用层帧为 [类型][数据]，长度域由 Netty Pipeline 处理。
  */
 @Singleton
 public class TcpMessageHandler {
@@ -31,305 +31,213 @@ public class TcpMessageHandler {
 
     private final MessageHandlerRegistry messageHandlerRegistry;
     private final NetworkMessageExceptionSupport exceptionSupport;
+    private final ResponseEnvelopeSupport responseEnvelopeSupport;
 
     @Inject
     public TcpMessageHandler(
             @Nullable MessageHandlerRegistry messageHandlerRegistry,
-            @NotNull NetworkMessageExceptionSupport exceptionSupport) {
+            @NotNull NetworkMessageExceptionSupport exceptionSupport,
+            @NotNull ResponseEnvelopeSupport responseEnvelopeSupport) {
         this.messageHandlerRegistry = messageHandlerRegistry;
         this.exceptionSupport = exceptionSupport;
+        this.responseEnvelopeSupport = responseEnvelopeSupport;
     }
 
-    /**
-     * 处理 TCP 消息
-     */
     public void handleMessage(@NotNull NetworkMessageEvent event) {
-        log.debug("🔍 Processing TCP message: {}", event.getEventId());
-        
+        log.debug("Processing TCP message: {}", event.getEventId());
         try {
             Object message = event.getMessage();
             ChannelHandlerContext ctx = event.getChannelContext();
-            
-            log.debug("Processing TCP message: {} bytes", 
-                    message instanceof ByteBuf ? 
-                    ((ByteBuf) message).readableBytes() : 
-                    message instanceof byte[] ? ((byte[]) message).length : "unknown");
-            
-            // 处理不同类型的TCP消息
-            if (message instanceof ByteBuf) {
-                handleByteBufMessage(ctx, (ByteBuf) message);
-            } else if (message instanceof byte[]) {
-                handleByteArrayMessage(ctx, (byte[]) message);
+            if (ctx == null) {
+                log.warn("TCP event missing channel context: {}", event.getEventId());
+                return;
+            }
+            if (message instanceof ByteBuf byteBuf) {
+                handlePayload(ctx, byteBuf, event);
+            } else if (message instanceof byte[] bytes) {
+                ByteBuf buffer = ctx.alloc().buffer(bytes.length);
+                try {
+                    buffer.writeBytes(bytes);
+                    handlePayload(ctx, buffer, event);
+                } finally {
+                    buffer.release();
+                }
             } else {
-                log.warn("⚠️  Unexpected message type in TCP handler: {}", 
+                log.warn("Unexpected message type in TCP handler: {}",
                         message != null ? message.getClass().getSimpleName() : "null");
             }
-            
         } catch (Exception e) {
-            log.error("❌ Error processing TCP message: {}", event.getEventId(), e);
+            log.error("Error processing TCP message: {}", event.getEventId(), e);
             handleError(event, e);
         }
     }
 
-    /**
-     * 处理ByteBuf消息
-     */
-    private void handleByteBufMessage(@NotNull ChannelHandlerContext ctx, @NotNull ByteBuf message) {
+    /** 处理载荷：Netty 长度域解码后即为 [类型][数据]。 */
+    private void handlePayload(
+            @NotNull ChannelHandlerContext ctx,
+            @NotNull ByteBuf payload,
+            @NotNull NetworkMessageEvent event) {
         try {
-            int messageLength = message.readableBytes();
-            log.debug("Processing TCP ByteBuf message: {} bytes", messageLength);
-            
-            // 检查消息长度
-            if (messageLength < 4) {
-                log.warn("⚠️  TCP message too short: {} bytes", messageLength);
+            if (payload.readableBytes() < 1) {
+                log.warn("TCP payload too short: {} bytes", payload.readableBytes());
                 return;
             }
-            
-            // 读取消息头部，前4字节为消息体长度
-            int headerLength = message.getInt(0);
-            log.debug("TCP message header length: {}", headerLength);
-            
-            // 检查消息是否完整
-            if (messageLength < headerLength + 4) {
-                log.warn("⚠️  TCP message incomplete: expected {} bytes, got {} bytes", 
-                        headerLength + 4, messageLength);
-                return;
-            }
-            
-            // 读取消息体
-            ByteBuf messageBody = message.slice(4, headerLength);
-            processTcpMessage(ctx, messageBody);
-            
+            processTcpMessage(ctx, payload, event);
         } catch (Exception e) {
-            log.error("❌ Error processing TCP ByteBuf message", e);
+            log.error("Error processing TCP payload", e);
             sendErrorResponse(ctx, e);
         }
     }
 
-    /**
-     * 处理字节数组消息
-     */
-    private void handleByteArrayMessage(@NotNull ChannelHandlerContext ctx, @NotNull byte[] message) {
-        try {
-            log.debug("Processing TCP byte array message: {} bytes", message.length);
-            
-            // 将字节数组转换为ByteBuf处理
-            ByteBuf buffer = ctx.alloc().buffer(message.length);
-            buffer.writeBytes(message);
-            handleByteBufMessage(ctx, buffer);
-            buffer.release();
-            
-        } catch (Exception e) {
-            log.error("❌ Error processing TCP byte array message", e);
-            sendErrorResponse(ctx, e);
-        }
-    }
+    private void processTcpMessage(
+            @NotNull ChannelHandlerContext ctx,
+            @NotNull ByteBuf messageBody,
+            @NotNull NetworkMessageEvent event) {
+        byte messageType = messageBody.readByte();
+        log.debug("TCP message type: 0x{}", Integer.toHexString(messageType & 0xFF));
 
-    /**
-     * 处理TCP消息体
-     */
-    private void processTcpMessage(@NotNull ChannelHandlerContext ctx, @NotNull ByteBuf messageBody) {
-        try {
-            // 读取消息类型，第1字节为消息类型
-            if (messageBody.readableBytes() < 1) {
-                log.warn("⚠️  TCP message body too short");
-                return;
+        switch (messageType) {
+            case TcpFraming.TYPE_HEARTBEAT -> handleHeartbeatMessage(ctx);
+            case TcpFraming.TYPE_DATA -> handleDataMessage(ctx, messageBody, event);
+            case TcpFraming.TYPE_CONTROL -> handleControlMessage(ctx);
+            case TcpFraming.TYPE_ERROR -> handleErrorMessage(ctx, messageBody);
+            default -> {
+                log.warn("Unknown TCP message type: 0x{}", Integer.toHexString(messageType & 0xFF));
+                handleUnknownMessage(ctx);
             }
-            
-            byte messageType = messageBody.readByte();
-            log.debug("TCP message type: {}", messageType);
-            
-            // 根据消息类型处理
-            switch (messageType) {
-                case 0x01: // 心跳消息
-                    handleHeartbeatMessage(ctx, messageBody);
-                    break;
-                case 0x02: // 数据消息
-                    handleDataMessage(ctx, messageBody);
-                    break;
-                case 0x03: // 控制消息
-                    handleControlMessage(ctx, messageBody);
-                    break;
-                case 0x04: // 错误消息
-                    handleErrorMessage(ctx, messageBody);
-                    break;
-                default:
-                    log.warn("⚠️  Unknown TCP message type: {}", messageType);
-                    handleUnknownMessage(ctx, messageBody);
-                    break;
-            }
-            
-        } catch (Exception e) {
-            log.error("❌ Error processing TCP message body", e);
-            sendErrorResponse(ctx, e);
         }
     }
 
-    // ========== TCP消息类型处理方法 ==========
-
-    /**
-     * 处理心跳消息
-     */
-    private void handleHeartbeatMessage(@NotNull ChannelHandlerContext ctx, @NotNull ByteBuf messageBody) {
-        log.debug("Processing TCP heartbeat message");
-        
-        try {
-            // 发送心跳响应
-            ByteBuf response = ctx.alloc().buffer(5);
-            response.writeInt(1); // 消息体长度
-            response.writeByte(0x01); // 心跳响应类型
-            ctx.writeAndFlush(response);
-            
-            log.debug("✅ TCP heartbeat response sent");
-            
-        } catch (Exception e) {
-            log.error("❌ Error processing TCP heartbeat message", e);
-        }
+    private void handleHeartbeatMessage(@NotNull ChannelHandlerContext ctx) {
+        TcpFraming.writeHeartbeatAck(ctx);
+        log.debug("TCP heartbeat response sent");
     }
 
-    /**
-     * 处理数据消息
-     */
-    private void handleDataMessage(@NotNull ChannelHandlerContext ctx, @NotNull ByteBuf messageBody) {
-        log.debug("Processing TCP data message");
-        
-        try {
-            // 读取数据内容
-            byte[] data = new byte[messageBody.readableBytes()];
-            messageBody.readBytes(data);
-            
-            // 处理数据内容
-            String dataString = new String(data, StandardCharsets.UTF_8);
-            log.debug("TCP data message content: {}", dataString);
-            
-            // 查找注解驱动的处理器
-            if (messageHandlerRegistry != null) {
-                MessageHandlerRegistry.HandlerMethod handler = 
+    private void handleDataMessage(
+            @NotNull ChannelHandlerContext ctx,
+            @NotNull ByteBuf messageBody,
+            @NotNull NetworkMessageEvent event) {
+        String dataString = TcpFraming.readUtf8Body(messageBody);
+        if (dataString == null) {
+            dataString = "";
+        }
+        log.debug("TCP data message content: {}", dataString);
+
+        RequestEntity<String> request = buildRequest(event, dataString);
+
+        if (messageHandlerRegistry != null) {
+            MessageHandlerRegistry.HandlerMethod handler =
                     messageHandlerRegistry.findHandler("TCP", dataString.trim());
-                
-                if (handler != null) {
-                    try {
-                        // 调用用户定义的处理器方法
-                        handler.invoke(ctx, dataString);
-                        return;
-                    } catch (Exception e) {
-                        log.error("Failed to invoke TCP handler", e);
-                    }
+            if (handler != null) {
+                try {
+                    Object result = handler.invoke(ctx, dataString);
+                    sendHandlerResult(ctx, request, result);
+                    return;
+                } catch (Exception e) {
+                    log.error("Failed to invoke TCP handler", e);
+                    sendErrorResponse(ctx, e);
+                    return;
                 }
             }
-            
-            // 如果未找到注解驱动的处理器，使用默认处理器
-            log.debug("No annotation-driven handler found for TCP message: {}, using default handler", dataString);
-            String responseData = "Echo: " + dataString;
-            byte[] responseBytes = responseData.getBytes(StandardCharsets.UTF_8);
-            
-            ByteBuf response = ctx.alloc().buffer(4 + 1 + responseBytes.length);
-            response.writeInt(1 + responseBytes.length); // 消息体长度
-            response.writeByte(0x02); // 数据响应类型
-            response.writeBytes(responseBytes);
-            ctx.writeAndFlush(response);
-            
-            log.debug("✅ TCP data response sent");
-            
-        } catch (Exception e) {
-            log.error("❌ Error processing TCP data message", e);
         }
+
+        log.debug("No @TcpHandler for '{}', using default echo", dataString);
+        TcpFraming.writeData(ctx, "Echo: " + dataString);
     }
 
-    /**
-     * 处理控制消息
-     */
-    private void handleControlMessage(@NotNull ChannelHandlerContext ctx, @NotNull ByteBuf messageBody) {
-        log.debug("Processing TCP control message");
-        
-        try {
-            // 处理控制消息逻辑
-            // 可以通过路由管理器来处理控制逻辑
-            
-            // 发送控制响应
-            ByteBuf response = ctx.alloc().buffer(5);
-            response.writeInt(1); // 消息体长度
-            response.writeByte(0x03); // 控制响应类型
-            ctx.writeAndFlush(response);
-            
-            log.debug("✅ TCP control response sent");
-            
-        } catch (Exception e) {
-            log.error("❌ Error processing TCP control message", e);
-        }
+    private void handleControlMessage(@NotNull ChannelHandlerContext ctx) {
+        TcpFraming.writeControlAck(ctx);
+        log.debug("TCP control response sent");
     }
 
-    /**
-     * 处理错误消息
-     */
     private void handleErrorMessage(@NotNull ChannelHandlerContext ctx, @NotNull ByteBuf messageBody) {
-        log.debug("Processing TCP error message");
-        
+        String errorMessage = TcpFraming.readUtf8Body(messageBody);
+        log.error("TCP error message from client: {}", errorMessage);
+        TcpFraming.writeFrame(ctx, TcpFraming.TYPE_ERROR, new byte[0]);
+    }
+
+    private void handleUnknownMessage(@NotNull ChannelHandlerContext ctx) {
+        TcpFraming.writeUnknownAck(ctx);
+    }
+
+    private void sendHandlerResult(
+            @NotNull ChannelHandlerContext ctx,
+            @NotNull RequestEntity<String> request,
+            @Nullable Object result) {
         try {
-            // 读取错误信息
-            byte[] errorData = new byte[messageBody.readableBytes()];
-            messageBody.readBytes(errorData);
-            String errorMessage = new String(errorData, java.nio.charset.StandardCharsets.UTF_8);
-            
-            log.error("TCP error message: {}", errorMessage);
-            
-            // 发送错误确认
-            ByteBuf response = ctx.alloc().buffer(5);
-            response.writeInt(1); // 消息体长度
-            response.writeByte(0x04); // 错误确认类型
-            ctx.writeAndFlush(response);
-            
+            String body = serializeHandlerResult(request, result);
+            TcpFraming.writeData(ctx, body != null ? body : "");
         } catch (Exception e) {
-            log.error("❌ Error processing TCP error message", e);
+            log.error("Failed to send TCP handler result", e);
+            sendErrorResponse(ctx, e);
         }
     }
 
-    /**
-     * 处理未知消息
-     */
-    private void handleUnknownMessage(@NotNull ChannelHandlerContext ctx, @NotNull ByteBuf messageBody) {
-        log.debug("Processing TCP unknown message");
-        
-        try {
-            // 发送未知消息响应
-            ByteBuf response = ctx.alloc().buffer(5);
-            response.writeInt(1); // 消息体长度
-            response.writeByte(0xFF); // 未知消息响应类型
-            ctx.writeAndFlush(response);
-            
-        } catch (Exception e) {
-            log.error("❌ Error processing TCP unknown message", e);
+    @NotNull
+    private String serializeHandlerResult(
+            @NotNull RequestEntity<String> request,
+            @Nullable Object result) {
+        if (result == null) {
+            return "";
         }
+        if (result instanceof ResponseEntity<?> responseEntity) {
+            @SuppressWarnings("unchecked")
+            ResponseEntity<String> asString = toStringEntity(responseEntity);
+            ResponseEntity<String> finalized = responseEnvelopeSupport.finalize(request, asString);
+            String body = finalized.getBody();
+            return body != null ? body : "";
+        }
+        if (result instanceof String s) {
+            return s;
+        }
+        ResponseEntity<Object> wrapped = ResponseEntity.ok(result);
+        @SuppressWarnings("unchecked")
+        ResponseEntity<String> asString = toStringEntity(wrapped);
+        ResponseEntity<String> finalized = responseEnvelopeSupport.finalize(request, asString);
+        String body = finalized.getBody();
+        return body != null ? body : result.toString();
     }
 
-    /**
-     * 发送错误响应（JSON 信封，含 i18n）
-     */
+    @NotNull
+    private static ResponseEntity<String> toStringEntity(@NotNull ResponseEntity<?> source) {
+        Object body = source.getBody();
+        String text = body != null ? (body instanceof String s ? s : body.toString()) : null;
+        return new ResponseEntity.Builder<String>(source)
+                .protocol(source.getProtocol() != null ? source.getProtocol() : "TCP")
+                .body(text)
+                .build();
+    }
+
+    @NotNull
+    private RequestEntity<String> buildRequest(
+            @NotNull NetworkMessageEvent event,
+            @NotNull String body) {
+        RequestEntity<String> base = exceptionSupport.requestFromEvent(event);
+        return new RequestEntity.Builder<String>()
+                .protocol("TCP")
+                .path(base.getPath())
+                .headers(base.getHeaders())
+                .body(body)
+                .clientId(base.getClientId())
+                .timestamp(base.getTimestamp())
+                .protocolAttributes(new HashMap<>(base.getProtocolAttributes()))
+                .build();
+    }
+
     private void sendErrorResponse(@NotNull ChannelHandlerContext ctx, @NotNull Throwable error) {
         try {
             byte[] errorBytes = exceptionSupport.toErrorPayload("TCP", error);
-            ByteBuf response = ctx.alloc().buffer(4 + 1 + errorBytes.length);
-            response.writeInt(1 + errorBytes.length);
-            response.writeByte(0x04);
-            response.writeBytes(errorBytes);
-            ctx.writeAndFlush(response);
+            TcpFraming.writeError(ctx, errorBytes);
         } catch (Exception e) {
-            log.error("❌ Failed to send error response to TCP client: {}", ctx.channel().remoteAddress(), e);
+            log.error("Failed to send error response to TCP client: {}", ctx.channel().remoteAddress(), e);
         }
     }
 
-    /**
-     * 处理错误
-     */
     private void handleError(@NotNull NetworkMessageEvent event, @NotNull Exception error) {
-        log.error("🔴 Error handling TCP message: {}", event.getEventId(), error);
-        try {
-            ChannelHandlerContext ctx = event.getChannelContext();
-            if (ctx != null && ctx.channel().isActive()) {
-                sendErrorResponse(ctx, error);
-            }
-        } catch (Exception e) {
-            log.error("❌ Failed to send error response to TCP client", e);
+        log.error("Error handling TCP message: {}", event.getEventId(), error);
+        ChannelHandlerContext ctx = event.getChannelContext();
+        if (ctx != null && ctx.channel().isActive()) {
+            sendErrorResponse(ctx, error);
         }
     }
 }

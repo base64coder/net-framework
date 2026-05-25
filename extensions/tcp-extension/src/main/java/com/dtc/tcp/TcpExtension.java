@@ -131,8 +131,9 @@ public class TcpExtension extends StatisticsAware implements ExtensionMain, Prot
         activeConnections.put(clientId, ctx);
         connectionManager.addConnection(clientId, ctx);
 
-        // 通过协议处理器处理连接
         protocolHandler.handleConnect(ctx, clientId);
+        messageHelper.sendDataResponse(ctx,
+                "Welcome to TCP Extension! Client ID: " + clientId);
     }
 
     @Override
@@ -163,15 +164,15 @@ public class TcpExtension extends StatisticsAware implements ExtensionMain, Prot
                     log.debug("TCP message published to Disruptor queue: {}", event.getEventId());
                 } else {
                     log.error("Failed to publish TCP message to Disruptor queue");
-                    // 如果发布失败，发送错误响应
-                    sendErrorResponse(ctx, "Service temporarily unavailable");
+                    messageHelper.sendErrorResponse(ctx,
+                            new IllegalStateException("Service temporarily unavailable"));
                 }
             } else {
                 log.warn("Received null message in TCP extension");
             }
         } catch (Exception e) {
             log.error("Error handling TCP message from client: {}", ctx.channel().remoteAddress(), e);
-            sendErrorResponse(ctx, "Internal server error");
+            messageHelper.sendErrorResponse(ctx, e);
         }
     }
 
@@ -186,93 +187,7 @@ public class TcpExtension extends StatisticsAware implements ExtensionMain, Prot
     @Override
     @Nullable
     public MessageHandler getMessageHandler() {
-        return new TcpMessageHandler();
-    }
-
-    /**
-     * 处理 TCP 消息
-     */
-    private void handleTcpMessage(@NotNull ChannelHandlerContext ctx, @NotNull ByteBuf message) {
-        try {
-            // 读取消息字节数据
-            byte[] data = new byte[message.readableBytes()];
-            message.getBytes(message.readerIndex(), data);
-
-            // 处理消息字节数据
-            String content = new String(data);
-            log.debug("Processing TCP message: {}", content);
-
-            // 这里可以根据需要添加自定义消息处理逻辑
-            // 例如协议格式的消息解析等
-            processTcpData(ctx, content);
-
-        } catch (Exception e) {
-            log.error("Failed to process TCP message", e);
-        }
-    }
-
-    /**
-     * 处理 TCP 数据
-     */
-    private void processTcpData(@NotNull ChannelHandlerContext ctx, @NotNull String data) {
-        // 这里可以根据需要添加自定义数据处理逻辑
-        // 例如简单协议格式的消息解析等
-        log.debug("Processing TCP data: {}", data);
-
-        // 简单示例：根据消息类型处理
-        if (data.trim().equals("ping")) {
-            sendResponse(ctx, "pong");
-        } else if (data.trim().equals("hello")) {
-            sendResponse(ctx, "Hello from TCP Extension!");
-        } else {
-            sendResponse(ctx, "Echo: " + data);
-        }
-    }
-
-    /**
-     * 发送响应
-     */
-    private void sendResponse(@NotNull ChannelHandlerContext ctx, @NotNull String response) {
-        try {
-            ByteBuf buffer = ctx.alloc().buffer();
-            buffer.writeBytes(response.getBytes());
-            ctx.writeAndFlush(buffer);
-            log.debug("Sent TCP response: {}", response);
-        } catch (Exception e) {
-            log.error("Failed to send TCP response", e);
-        }
-    }
-
-    /**
-     * 发送欢迎消息
-     */
-    private void sendWelcomeMessage(@NotNull ChannelHandlerContext ctx, @NotNull String clientId) {
-        String welcome = "Welcome to TCP Extension! Client ID: " + clientId;
-        sendResponse(ctx, welcome);
-    }
-
-    /**
-     * 清理客户端会话
-     */
-    private void cleanupClientSession(@NotNull String clientId) {
-        log.debug("Cleaning up session for client: {}", clientId);
-        // 这里可以根据需要添加会话清理逻辑
-        // 例如清理缓存数据等
-    }
-
-    /**
-     * 处理 TCP 异常
-     */
-    private void handleTcpException(@NotNull ChannelHandlerContext ctx, @NotNull Throwable cause) {
-        // 根据异常类型进行不同处理
-        if (cause instanceof java.io.IOException) {
-            log.warn("TCP connection lost: {}", cause.getMessage());
-        } else {
-            log.error("Unexpected TCP error", cause);
-        }
-
-        // 这里可以根据需要关闭连接或发送错误响应
-        // ctx.close();
+        return null;
     }
 
     /**
@@ -291,49 +206,6 @@ public class TcpExtension extends StatisticsAware implements ExtensionMain, Prot
         log.info("Cleaning up TCP protocol handler...");
         // 清理 TCP 协议扩展相关资源
         // 例如关闭连接、清理缓存等
-    }
-
-    /**
-     * TCP 消息处理器
-     */
-    private static class TcpMessageHandler implements MessageHandler {
-
-        @Override
-        @Nullable
-        public Object handleMessage(@NotNull ChannelHandlerContext ctx, @NotNull Object message) {
-            log.debug("Handling TCP message: {}", message.getClass().getSimpleName());
-
-            // 处理接收到的 TCP 消息
-            // 这里可以根据需要添加自定义消息处理逻辑
-            // 例如消息解析和协议格式等
-
-            return null; // 不返回响应
-        }
-
-        @Override
-        @Nullable
-        public Object handleOutboundMessage(@NotNull ChannelHandlerContext ctx, @NotNull Object message) {
-            log.debug("Handling outbound TCP message: {}", message.getClass().getSimpleName());
-
-            // 处理发送的 TCP 消息
-            // 这里可以根据需要添加发送消息处理逻辑
-            // 例如消息编码和协议格式等
-
-            return message; // 发送消息
-        }
-
-        @Override
-        public int getPriority() {
-            return 70; // TCP 消息处理器优先级
-        }
-
-        @Override
-        public boolean supports(@NotNull Class<?> messageType) {
-            // 检查是否支持该类型的消息
-            return messageType.getName().contains("ByteBuf") ||
-                    messageType.getName().contains("tcp") ||
-                    messageType.getName().contains("TCP");
-        }
     }
 
     // NetworkExtension 接口实现
@@ -526,10 +398,7 @@ public class TcpExtension extends StatisticsAware implements ExtensionMain, Prot
      */
     private void sendShutdownNotification(@NotNull ChannelHandlerContext ctx, @NotNull String clientId) {
         try {
-            String shutdownMsg = "Server is shutting down. Connection will be closed.";
-            ByteBuf buffer = ctx.alloc().buffer();
-            buffer.writeBytes(shutdownMsg.getBytes());
-            ctx.writeAndFlush(buffer);
+            messageHelper.sendDataResponse(ctx, "Server is shutting down. Connection will be closed.");
             log.debug("Sent shutdown notification to client: {}", clientId);
         } catch (Exception e) {
             log.warn("Failed to send shutdown notification to client: {}", clientId, e);
@@ -555,7 +424,7 @@ public class TcpExtension extends StatisticsAware implements ExtensionMain, Prot
         }
 
         return NetworkMessageEvent.builder()
-                .protocolType("tcp")
+                .protocolType(ServiceConfig.TCP.getServiceName())
                 .clientId(clientId)
                 .message(message)
                 .channelContext(ctx)
@@ -567,18 +436,4 @@ public class TcpExtension extends StatisticsAware implements ExtensionMain, Prot
                 .build();
     }
 
-    /**
-     * 发送错误响应
-     */
-    private void sendErrorResponse(@NotNull ChannelHandlerContext ctx, @NotNull String errorMessage) {
-        try {
-            // TCP 错误响应处理
-            String errorMsg = "ERROR: " + errorMessage;
-            ByteBuf buffer = ctx.alloc().buffer();
-            buffer.writeBytes(errorMsg.getBytes());
-            ctx.writeAndFlush(buffer);
-        } catch (Exception e) {
-            log.error("Failed to send error response to TCP client: {}", ctx.channel().remoteAddress(), e);
-        }
-    }
 }
