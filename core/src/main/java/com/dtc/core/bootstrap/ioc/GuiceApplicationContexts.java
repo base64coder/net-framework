@@ -35,7 +35,7 @@ public final class GuiceApplicationContexts {
         all.add(new AbstractModule() {
             @Override
             protected void configure() {
-                // 不可使用 @Singleton：PRODUCTION 阶段会急切实例化所有单例，从而在 holder 赋值前调用本 Provider。
+                // 不可对 ApplicationContext 使用 @Singleton；且须用 DEVELOPMENT 阶段，避免 PRODUCTION 在 holder 赋值前急切实例化依赖 ApplicationContext 的单例。
                 bind(ApplicationContext.class).toProvider(new Provider<ApplicationContext>() {
                     @Override
                     public ApplicationContext get() {
@@ -49,7 +49,7 @@ public final class GuiceApplicationContexts {
                 });
             }
         });
-        Injector injector = Guice.createInjector(Stage.PRODUCTION, all);
+        Injector injector = Guice.createInjector(Stage.DEVELOPMENT, all);
         holder[0] = new GuiceApplicationContext(injector);
         return holder[0];
     }

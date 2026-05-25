@@ -107,6 +107,9 @@ public class NetworkMessageConsumer implements QueueConsumer<NetworkMessageEvent
         protocolHandlers.put("tcp", tcpMessageHandler::handleMessage);
         protocolHandlers.put("UDP", udpMessageHandler::handleMessage);
         protocolHandlers.put("Custom", customMessageHandler::handleMessage);
+        // NetworkMessageHandler 在协议未知时使用 UNKNOWN，回落到 Custom 通用处理而非死信
+        protocolHandlers.put("UNKNOWN", customMessageHandler::handleMessage);
+        protocolHandlers.put("unknown", customMessageHandler::handleMessage);
     }
 
     @Override

@@ -48,33 +48,33 @@ public class MessageHandlerInitializer {
             if (initialized) {
                 return;
             }
-            
-            try {
-                // 从 @ComponentScan 注解获取扫描包配置
-                com.dtc.core.web.ComponentScanConfig scanConfig =
+            doInitialize();
+        }
+    }
+
+    private void doInitialize() {
+        try {
+            com.dtc.core.web.ComponentScanConfig scanConfig =
                     new com.dtc.core.web.ComponentScanConfig(injector);
-                java.util.List<String> basePackages = scanConfig.getBasePackages();
-                
-                // 如果系统属性指定了包路径，优先使用系统属性（向后兼容）
-                String systemPackage = System.getProperty("message.handler.scan.package");
-                if (systemPackage != null && !systemPackage.isEmpty()) {
-                    basePackages = java.util.Collections.singletonList(systemPackage);
-                    log.info("Using system property for message handler scan package: {}", systemPackage);
-                } else {
-                    log.info("Using @ComponentScan configuration for message handler scan packages: {}", basePackages);
-                }
-                
-                // 扫描所有配置的包
-                for (String pkg : basePackages) {
-                    registry.scanAndRegister(injector, pkg);
-                }
-                
-                log.info("✅ Message handler initialization completed");
-                initialized = true;
-            } catch (Exception e) {
-                log.warn("⚠️  Failed to initialize message handlers: {}", e.getMessage());
-                log.debug("Message handler initialization error details", e);
+            java.util.List<String> basePackages = scanConfig.getBasePackages();
+
+            String systemPackage = System.getProperty("message.handler.scan.package");
+            if (systemPackage != null && !systemPackage.isEmpty()) {
+                basePackages = java.util.Collections.singletonList(systemPackage);
+                log.info("Using system property for message handler scan package: {}", systemPackage);
+            } else {
+                log.info("Using @ComponentScan configuration for message handler scan packages: {}", basePackages);
             }
+
+            for (String pkg : basePackages) {
+                registry.scanAndRegister(injector, pkg);
+            }
+
+            log.info("✅ Message handler initialization completed");
+            initialized = true;
+        } catch (Exception e) {
+            log.warn("⚠️  Failed to initialize message handlers: {}", e.getMessage());
+            log.debug("Message handler initialization error details", e);
         }
     }
     

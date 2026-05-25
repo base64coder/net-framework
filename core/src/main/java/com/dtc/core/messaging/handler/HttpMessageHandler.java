@@ -66,6 +66,10 @@ public class HttpMessageHandler {
                 // 使用HttpRequestHandler处理请求，通过路由管理器进行路由分发
                 log.debug("🔄 Calling HTTP request dispatching");
                 ResponseEntity<String> responseEntity = requestDispatching.dispatch(requestEntity);
+                if (responseEntity == null) {
+                    log.warn("HTTP dispatch returned null for {} {}", methodStr, requestEntity.getPath());
+                    responseEntity = ResponseEntity.notFound("No handler matched");
+                }
                 log.debug("✅ Request handler returned response");
 
                 responseEntity = responseEnvelopeSupport.finalize(requestEntity, responseEntity);

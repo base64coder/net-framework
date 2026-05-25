@@ -818,11 +818,44 @@ public class ExtensionLifecycleHandler {
 
         private static boolean delegateImplementsProtocolExtension(@NotNull Object delegate,
                 @NotNull ClassLoader extensionClassLoader) {
+            Class<?> delegateClass = delegate.getClass();
+            if (ProtocolExtension.class.isAssignableFrom(delegateClass)) {
+                return true;
+            }
             try {
                 Class<?> iface = Class.forName(ProtocolExtension.class.getName(), false, extensionClassLoader);
-                return iface.isAssignableFrom(delegate.getClass());
-            } catch (ClassNotFoundException | LinkageError e) {
-                return ProtocolExtension.class.isAssignableFrom(delegate.getClass());
+                if (iface.isAssignableFrom(delegateClass)) {
+                    return true;
+                }
+            } catch (ClassNotFoundException | LinkageError ignored) {
+                // 扩展 ClassLoader 未加载到接口类型，改用名称/方法探测
+            }
+            return implementsInterfaceNamed(delegateClass, ProtocolExtension.class.getName())
+                    || declaresProtocolLifecycle(delegateClass);
+        }
+
+        /** 按接口全限定名遍历类型层次（跨 ClassLoader 时 instanceof / isAssignableFrom 不可靠）。 */
+        private static boolean implementsInterfaceNamed(@Nullable Class<?> type, @NotNull String interfaceFqcn) {
+            if (type == null || type == Object.class) {
+                return false;
+            }
+            for (Class<?> iface : type.getInterfaces()) {
+                if (interfaceFqcn.equals(iface.getName()) || implementsInterfaceNamed(iface, interfaceFqcn)) {
+                    return true;
+                }
+            }
+            return implementsInterfaceNamed(type.getSuperclass(), interfaceFqcn);
+        }
+
+        /** 扩展类是否声明 ProtocolExtension 生命周期方法（兜底探测）。 */
+        private static boolean declaresProtocolLifecycle(@NotNull Class<?> type) {
+            try {
+                type.getMethod("onConnect", ChannelHandlerContext.class, String.class);
+                type.getMethod("onDisconnect", ChannelHandlerContext.class, String.class);
+                type.getMethod("onMessage", ChannelHandlerContext.class, Object.class);
+                return true;
+            } catch (NoSuchMethodException e) {
+                return false;
             }
         }
         

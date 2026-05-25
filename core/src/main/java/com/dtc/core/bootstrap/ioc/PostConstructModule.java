@@ -1,6 +1,9 @@
 package com.dtc.core.bootstrap.ioc;
 
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 import com.google.inject.AbstractModule;
 import com.google.inject.TypeLiteral;
@@ -27,15 +30,28 @@ public class PostConstructModule extends AbstractModule {
     }
 
     private static void invokePostConstruct(Object injectee) {
-        Class<?> c = injectee.getClass();
-        for (Method m : c.getMethods()) {
-            if (m.isAnnotationPresent(PostConstruct.class)) {
-                try {
-                    m.setAccessible(true);
-                    m.invoke(injectee);
-                } catch (ReflectiveOperationException e) {
-                    throw new RuntimeException("@PostConstruct failed: " + c.getName() + "." + m.getName(), e);
+        List<Class<?>> hierarchy = new ArrayList<>();
+        for (Class<?> type = injectee.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+            hierarchy.add(type);
+        }
+        // 仅反转类型层次（子→父 变为 父→子），各类内部的 @PostConstruct 保持 getDeclaredMethods 顺序
+        Collections.reverse(hierarchy);
+
+        List<Method> postConstructMethods = new ArrayList<>();
+        for (Class<?> type : hierarchy) {
+            for (Method m : type.getDeclaredMethods()) {
+                if (m.isAnnotationPresent(PostConstruct.class)) {
+                    postConstructMethods.add(m);
                 }
+            }
+        }
+        for (Method m : postConstructMethods) {
+            try {
+                m.setAccessible(true);
+                m.invoke(injectee);
+            } catch (ReflectiveOperationException e) {
+                throw new RuntimeException("@PostConstruct failed: " + injectee.getClass().getName() + "." + m.getName(),
+                        e);
             }
         }
     }

@@ -9,8 +9,10 @@ import org.slf4j.LoggerFactory;
 
 import com.dtc.annotations.context.ComponentScan;
 import com.dtc.api.annotations.NotNull;
-import com.dtc.framework.context.GuiceBeans;
+import com.google.inject.Binding;
 import com.google.inject.Injector;
+import com.google.inject.Key;
+import com.google.inject.Provider;
 
 /**
  * 组件扫描配置：从 Guice {@link Injector} 已绑定实例上查找 {@link ComponentScan}，提取扫描包。
@@ -30,19 +32,15 @@ public class ComponentScanConfig {
 
     private void extractComponentScanConfig() {
         try {
-            Map<String, Object> beans = GuiceBeans.getBeansOfType(injector, Object.class);
-
-            for (Map.Entry<String, Object> entry : beans.entrySet()) {
-                Object bean = entry.getValue();
-                if (bean == null) {
+            // 仅检查绑定类型上的 @ComponentScan，避免 getBeansOfType(Object.class) 急切实例化全部单例
+            for (Map.Entry<Key<?>, Binding<?>> entry : injector.getAllBindings().entrySet()) {
+                Class<?> raw = entry.getKey().getTypeLiteral().getRawType();
+                if (Provider.class.equals(raw)) {
                     continue;
                 }
-
-                Class<?> beanType = bean.getClass();
-
-                if (beanType.isAnnotationPresent(ComponentScan.class)) {
-                    ComponentScan componentScan = beanType.getAnnotation(ComponentScan.class);
-                    extractBasePackages(componentScan, beanType);
+                if (raw.isAnnotationPresent(ComponentScan.class)) {
+                    ComponentScan componentScan = raw.getAnnotation(ComponentScan.class);
+                    extractBasePackages(componentScan, raw);
                 }
             }
 

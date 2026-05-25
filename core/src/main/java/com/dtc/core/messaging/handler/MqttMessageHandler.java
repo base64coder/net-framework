@@ -8,8 +8,10 @@ import com.dtc.api.annotations.Nullable;
 import com.dtc.core.messaging.MessageHandlerRegistry;
 import com.dtc.core.messaging.NetworkMessageEvent;
 import com.dtc.core.network.exception.NetworkMessageExceptionSupport;
+import com.dtc.core.network.mqtt.message.disconnect.Mqtt3Disconnect;
 
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -269,13 +271,18 @@ public class MqttMessageHandler {
     }
 
     /**
-     * 发送错误响应
+     * 发送错误响应：向客户端写出 MQTT DISCONNECT（0xE0 0x00），错误详情仅记入日志。
+     * MQTT 为二进制协议，不得在通道上写入任意 JSON 载荷。
      */
     private void sendErrorResponse(@NotNull ChannelHandlerContext ctx, @NotNull Throwable error) {
         try {
-            byte[] payload = exceptionSupport.toErrorPayload("MQTT", error);
-            log.error("MQTT error response: {}", new String(payload, java.nio.charset.StandardCharsets.UTF_8));
-            ctx.writeAndFlush(ctx.alloc().buffer(payload.length).writeBytes(payload));
+            byte[] errorDetail = exceptionSupport.toErrorPayload("MQTT", error);
+            log.error(
+                    "MQTT error, sending DISCONNECT to {}: {}",
+                    ctx.channel().remoteAddress(),
+                    new String(errorDetail, java.nio.charset.StandardCharsets.UTF_8));
+            byte[] disconnect = new Mqtt3Disconnect().encode();
+            ctx.writeAndFlush(Unpooled.wrappedBuffer(disconnect));
         } catch (Exception e) {
             log.error("❌ Failed to send error response to MQTT client: {}", ctx.channel().remoteAddress(), e);
         }
