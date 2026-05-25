@@ -220,7 +220,7 @@ public class EnhancedConfigurationService {
         }
         
         // 4. 从环境变量获取
-        value = System.getenv(key.replace(".", "_").toUpperCase());
+        value = System.getenv(ConfigurationService.toEnvironmentVariableName(key));
         if (value != null) {
             return value;
         }

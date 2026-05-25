@@ -61,8 +61,7 @@ public class ConfigurationService {
         if (value != null) {
             return value;
         }
-        String envKey = key.replace(".", "_").toUpperCase(Locale.ROOT);
-        return System.getenv(envKey);
+        return System.getenv(toEnvironmentVariableName(key));
     }
 
     @Nullable
@@ -84,5 +83,13 @@ public class ConfigurationService {
     @NotNull
     public Map<String, String> getAllConfiguration() {
         return Map.copyOf(dynamicConfiguration);
+    }
+
+    /**
+     * 将平面配置键转为环境变量名（{@code .} 与 {@code -} → {@code _}，再转大写）。
+     */
+    @NotNull
+    public static String toEnvironmentVariableName(@NotNull String propertyKey) {
+        return propertyKey.replace(".", "_").replace("-", "_").toUpperCase(Locale.ROOT);
     }
 }

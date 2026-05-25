@@ -83,6 +83,14 @@ class ConfigurationServiceTest {
     }
 
     @Test
+    void toEnvironmentVariableNameConvertsDotsAndHyphens() {
+        assertEquals(
+                "DTC_SERVICES_HTTP_MAX_CONNECTIONS",
+                ConfigurationService.toEnvironmentVariableName("dtc.services.http.max-connections"));
+        assertEquals("DTC_SERVICES_HTTP_PORT", ConfigurationService.toEnvironmentVariableName("dtc.services.http.port"));
+    }
+
+    @Test
     void testGetAllConfigurationReturnsCopy() {
         configurationService.setConfiguration("key1", "value1");
         

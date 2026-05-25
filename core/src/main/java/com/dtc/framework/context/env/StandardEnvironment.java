@@ -1,6 +1,7 @@
 package com.dtc.framework.context.env;
 
 import com.dtc.api.annotations.Nullable;
+import com.dtc.core.bootstrap.config.ConfigurationService;
 import com.dtc.framework.beans.env.Environment;
 
 /**
@@ -18,6 +19,6 @@ public class StandardEnvironment implements Environment {
         if (v != null) {
             return v;
         }
-        return System.getenv(key.replace('.', '_').toUpperCase());
+        return System.getenv(ConfigurationService.toEnvironmentVariableName(key));
     }
 }
