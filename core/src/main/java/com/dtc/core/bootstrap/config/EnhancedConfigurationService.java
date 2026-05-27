@@ -185,9 +185,7 @@ public class EnhancedConfigurationService {
                 // 列表转换为逗号分隔的字符串
                 @SuppressWarnings("unchecked")
                 List<Object> list = (List<Object>) value;
-                result.put(fullKey, String.join(",", list.stream()
-                    .map(Object::toString)
-                    .toArray(String[]::new)));
+                result.put(fullKey, BootstrapConfigurationLoader.joinYamlList(list));
             } else {
                 result.put(fullKey, value);
             }

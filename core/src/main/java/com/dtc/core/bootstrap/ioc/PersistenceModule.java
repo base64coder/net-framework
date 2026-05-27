@@ -12,11 +12,34 @@ import com.dtc.core.persistence.transaction.distributed.BranchTransactionCoordin
 import com.dtc.core.persistence.transaction.distributed.GlobalTransactionManager;
 import com.dtc.core.persistence.transaction.distributed.impl.DbBasedGlobalTransactionManager;
 import com.dtc.core.persistence.transaction.distributed.impl.LocalBranchTransactionCoordinator;
+import java.lang.reflect.Method;
+
 import com.google.inject.AbstractModule;
 import com.google.inject.Singleton;
+import com.google.inject.matcher.AbstractMatcher;
+import com.google.inject.matcher.Matcher;
 import com.google.inject.matcher.Matchers;
 
 public class PersistenceModule extends AbstractModule {
+
+    /**
+     * 方法或声明类上存在注解即匹配；单条 {@code bindInterceptor}，避免类+方法双规则导致拦截器执行两次。
+     */
+    private static final Matcher<? super Method> DISTRIBUTED_TRANSACTIONAL_METHOD = new AbstractMatcher<Method>() {
+        @Override
+        public boolean matches(Method method) {
+            return method.isAnnotationPresent(DistributedTransactional.class)
+                    || method.getDeclaringClass().isAnnotationPresent(DistributedTransactional.class);
+        }
+    };
+
+    private static final Matcher<? super Method> TRANSACTIONAL_METHOD = new AbstractMatcher<Method>() {
+        @Override
+        public boolean matches(Method method) {
+            return method.isAnnotationPresent(Transactional.class)
+                    || method.getDeclaringClass().isAnnotationPresent(Transactional.class);
+        }
+    };
 
     @Override
     protected void configure() {
@@ -30,9 +53,7 @@ public class PersistenceModule extends AbstractModule {
         SmartTransactionInterceptor smartInterceptor = new SmartTransactionInterceptor();
         requestInjection(smartInterceptor);
 
-        bindInterceptor(Matchers.annotatedWith(DistributedTransactional.class), Matchers.any(), smartInterceptor);
-        bindInterceptor(Matchers.any(), Matchers.annotatedWith(DistributedTransactional.class), smartInterceptor);
-        bindInterceptor(Matchers.annotatedWith(Transactional.class), Matchers.any(), smartInterceptor);
-        bindInterceptor(Matchers.any(), Matchers.annotatedWith(Transactional.class), smartInterceptor);
+        bindInterceptor(Matchers.any(), DISTRIBUTED_TRANSACTIONAL_METHOD, smartInterceptor);
+        bindInterceptor(Matchers.any(), TRANSACTIONAL_METHOD, smartInterceptor);
     }
 }

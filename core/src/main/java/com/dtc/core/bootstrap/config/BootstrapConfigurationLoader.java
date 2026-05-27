@@ -156,8 +156,7 @@ public final class BootstrapConfigurationLoader {
             } else if (value instanceof List) {
                 @SuppressWarnings("unchecked")
                 List<Object> list = (List<Object>) value;
-                result.put(fullKey, String.join(",",
-                        list.stream().map(Object::toString).toArray(String[]::new)));
+                result.put(fullKey, joinYamlList(list));
             } else if (value == null) {
                 result.remove(fullKey);
             } else {
@@ -171,5 +170,15 @@ public final class BootstrapConfigurationLoader {
             return s;
         }
         return value.toString();
+    }
+
+    /**
+     * SnakeYAML 列表项可能为 null（YAML {@code ~} 或空位）；避免 {@code Object::toString} 触发 NPE。
+     */
+    static String joinYamlList(@NotNull List<Object> list) {
+        return String.join(",",
+                list.stream()
+                        .map(element -> element == null ? "" : element.toString())
+                        .toArray(String[]::new));
     }
 }
