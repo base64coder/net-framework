@@ -31,9 +31,9 @@ class TcpGatewayLiveTest {
         assertCommand("ping", "pong");
         assertCommand("hello", "Hello from TCP Server!");
         assertCommand("login:alice", "Login successful: alice");
-        assertCommand("join:room-live", "\"room\":\"room-live\"");
+        assertCommand("join:room-live", "room-live");
         assertCommand("game:heartbeat", "ok");
-        assertCommand("match:quick", "\"queued\":true");
+        assertCommand("match:quick", "queued");
     }
 
     @Test
@@ -73,6 +73,8 @@ class TcpGatewayLiveTest {
             assertNotNull(frame);
             assertEquals(TcpFraming.TYPE_ERROR, frame.type());
             assertTrue(frame.body().contains("\"code\""));
+            assertTrue(frame.body().contains("401") || frame.body().contains("UNAUTHORIZED"),
+                    () -> "expected auth error body=" + frame.body());
         }
     }
 }

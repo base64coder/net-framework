@@ -58,21 +58,22 @@ public class GlobalExceptionHandler {
 
     @NotNull
     public ResponseEntity<String> handle(@NotNull RequestEntity<?> request, @NotNull Throwable ex) {
-        if (ex instanceof ApiException apiException) {
+        Throwable root = com.dtc.core.network.netty.ChannelExceptions.rootCause(ex);
+        if (root instanceof ApiException apiException) {
             return finalizeResponse(handleApiException(apiException, request), request);
         }
-        if (ex instanceof ConstraintViolationException violationException) {
+        if (root instanceof ConstraintViolationException violationException) {
             return finalizeResponse(handleConstraintViolation(violationException, request), request);
         }
 
-        BusinessCode mapped = resolveBusinessCode(ex);
+        BusinessCode mapped = resolveBusinessCode(root);
         if (mapped != BusinessCode.INTERNAL_ERROR) {
-            String detail = ex.getMessage() != null ? ex.getMessage() : mapped.getDefaultMessage();
+            String detail = root.getMessage() != null ? root.getMessage() : mapped.getDefaultMessage();
             return finalizeResponse(handleApiException(new ApiException(mapped, detail), request), request);
         }
 
         return finalizeResponse(
-                handleApiException(new ApiException(BusinessCode.INTERNAL_ERROR, ex), request),
+                handleApiException(new ApiException(BusinessCode.INTERNAL_ERROR, root), request),
                 request);
     }
 

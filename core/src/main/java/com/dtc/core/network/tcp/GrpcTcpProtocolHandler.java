@@ -64,7 +64,11 @@ public class GrpcTcpProtocolHandler extends TcpProtocolHandler {
 
     @Override
     public void handleException(@NotNull ChannelHandlerContext ctx, @NotNull Throwable cause) {
-        log.error("gRPC protocol error from client: {}", ctx.channel().remoteAddress(), cause);
+        if (com.dtc.core.network.netty.ChannelExceptions.isBenignClientDisconnect(cause)) {
+            log.debug("gRPC client disconnected: {}", ctx.channel().remoteAddress());
+        } else {
+            log.error("gRPC protocol error from client: {}", ctx.channel().remoteAddress(), cause);
+        }
     }
 
     @Override

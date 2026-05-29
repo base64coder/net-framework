@@ -28,7 +28,8 @@ public final class TcpFramingClient implements AutoCloseable {
     }
 
     public static boolean isPortOpen(String host, int port) {
-        try (TcpFramingClient ignored = new TcpFramingClient(host, port)) {
+        try (TcpFramingClient client = new TcpFramingClient(host, port)) {
+            client.drainWelcome();
             return true;
         } catch (IOException e) {
             return false;
@@ -104,6 +105,11 @@ public final class TcpFramingClient implements AutoCloseable {
 
     @Override
     public void close() throws IOException {
+        try {
+            socket.shutdownOutput();
+        } catch (IOException ignored) {
+            // peer may already be closed
+        }
         socket.close();
     }
 

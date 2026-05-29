@@ -48,7 +48,8 @@ public class NetworkMessageExceptionSupport {
 
     @NotNull
     public ResponseEntity<String> handleThrowable(@NotNull NetworkMessageEvent event, @NotNull Throwable ex) {
-        return responseEnvelopeSupport.handleException(requestFromEvent(event), ex);
+        return responseEnvelopeSupport.handleException(requestFromEvent(event),
+                com.dtc.core.network.netty.ChannelExceptions.rootCause(ex));
     }
 
     @NotNull
@@ -72,6 +73,10 @@ public class NetworkMessageExceptionSupport {
 
     @Nullable
     public static ApiException asApiException(@Nullable Throwable ex) {
-        return ex instanceof ApiException api ? api : null;
+        if (ex == null) {
+            return null;
+        }
+        Throwable root = com.dtc.core.network.netty.ChannelExceptions.rootCause(ex);
+        return root instanceof ApiException api ? api : null;
     }
 }

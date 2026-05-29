@@ -127,7 +127,11 @@ public class NettyServerHandler extends ChannelInboundHandlerAdapter {
 
     @Override
     public void exceptionCaught(@NotNull ChannelHandlerContext ctx, @NotNull Throwable cause) {
-        log.error("❌ Exception in channel from {}", ctx.channel().remoteAddress(), cause);
+        if (ChannelExceptions.isBenignClientDisconnect(cause)) {
+            log.debug("Client disconnected abruptly: {}", ctx.channel().remoteAddress());
+        } else {
+            log.error("❌ Exception in channel from {}", ctx.channel().remoteAddress(), cause);
+        }
 
         // 如果有协议扩展，调用异常处理方法
         if (protocolExtension != null) {

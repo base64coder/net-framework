@@ -16,7 +16,9 @@ import com.dtc.core.messaging.MessageHandlerRegistry;
 import com.dtc.core.messaging.NetworkMessageEvent;
 import com.dtc.core.network.RequestEntity;
 import com.dtc.core.network.ResponseEntity;
+import com.dtc.core.network.exception.ApiException;
 import com.dtc.core.network.exception.NetworkMessageExceptionSupport;
+import com.dtc.core.network.netty.ChannelExceptions;
 import com.dtc.core.network.response.ResponseEnvelopeSupport;
 import com.dtc.core.network.tcp.TcpFraming;
 
@@ -139,8 +141,13 @@ public class TcpMessageHandler {
                     sendHandlerResult(ctx, request, result);
                     return;
                 } catch (Exception e) {
-                    log.error("Failed to invoke TCP handler", e);
-                    sendErrorResponse(ctx, e);
+                    Throwable cause = ChannelExceptions.rootCause(e);
+                    if (cause instanceof ApiException) {
+                        log.debug("TCP handler business exception: {}", cause.getMessage());
+                    } else {
+                        log.error("Failed to invoke TCP handler", e);
+                    }
+                    sendErrorResponse(ctx, cause);
                     return;
                 }
             }

@@ -178,7 +178,11 @@ public class TcpExtension extends StatisticsAware implements ExtensionMain, Prot
 
     @Override
     public void onException(@NotNull ChannelHandlerContext ctx, @NotNull Throwable cause) {
-        log.error("TCP protocol error from client: {}", ctx.channel().remoteAddress(), cause);
+        if (com.dtc.core.network.netty.ChannelExceptions.isBenignClientDisconnect(cause)) {
+            log.debug("TCP client disconnected: {}", ctx.channel().remoteAddress());
+        } else {
+            log.error("TCP protocol error from client: {}", ctx.channel().remoteAddress(), cause);
+        }
 
         // 通过协议处理器处理异常
         protocolHandler.handleException(ctx, cause);
