@@ -28,7 +28,7 @@
             <artifactId>net-annotations</artifactId>
             <version>${project.version}</version>
         </dependency>
-        <!-- net-web / Servlet MVC 集成迁至 framework/net-http-mvc，内核仅依赖 net-api 中的派发契约 -->
+        <!-- Servlet API 仍用于部分配置/适配类型；HTTP 垂直栈模块已移除（game-gateway） -->
 
         <!-- net-beans / net-context / net-aop 已移除，迁移 Guice -->
         <!-- AOP Alliance API - 使用反射加载，避免直接依赖 -->
@@ -42,10 +42,6 @@
         <dependency>
             <groupId>jakarta.servlet</groupId>
             <artifactId>jakarta.servlet-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>jakarta.persistence</groupId>
-            <artifactId>jakarta.persistence-api</artifactId>
         </dependency>
         <dependency>
             <groupId>jakarta.validation</groupId>
@@ -62,10 +58,6 @@
             <groupId>org.yaml</groupId>
             <artifactId>snakeyaml</artifactId>
             <version>2.2</version>
-        </dependency>
-        <dependency>
-            <groupId>jakarta.transaction</groupId>
-            <artifactId>jakarta.transaction-api</artifactId>
         </dependency>
 
         <!-- Netty网络框架 -->
@@ -89,19 +81,6 @@
             <artifactId>guice</artifactId>
         </dependency>
         
-        <!-- JDBC支持 -->
-        <dependency>
-            <groupId>com.h2database</groupId>
-            <artifactId>h2</artifactId>
-            <version>2.2.224</version>
-        </dependency>
-
-        <!-- HikariCP 连接池 -->
-        <dependency>
-            <groupId>com.zaxxer</groupId>
-            <artifactId>HikariCP</artifactId>
-        </dependency>
-
         <!-- JSON处理 -->
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
@@ -165,8 +144,8 @@
                     <pluginArtifact>
                         io.grpc:protoc-gen-grpc-java:${grpc.version}:exe:${os.detected.classifier}
                     </pluginArtifact>
-                    <!-- 与 grpc &lt; 1.74 兼容：显式省略 @javax.annotation.Generated；1.74 起为编译器默认 -->
-                    <protocPluginParameter>@generated=omit</protocPluginParameter>
+                    <!-- grpc 插件参数：-DprotocPluginParameter=@generated=omit -->
+                    <pluginParameter>@generated=omit</pluginParameter>
                 </configuration>
                 <executions>
                     <execution>
@@ -191,6 +170,26 @@
                         </goals>
                     </execution>
                 </executions>
+            </plugin>
+
+            <!-- 避免增量编译与 protobuf 生成竞态导致 generated-sources 读失败 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <useIncrementalCompilation>false</useIncrementalCompilation>
+                </configuration>
+            </plugin>
+
+            <!-- 从仓库根目录启动：mvn exec:java -pl core -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.1.1</version>
+                <configuration>
+                    <mainClass>com.dtc.core.NetworkService</mainClass>
+                    <workingDirectory>${project.parent.basedir}</workingDirectory>
+                </configuration>
             </plugin>
 
             <plugin>

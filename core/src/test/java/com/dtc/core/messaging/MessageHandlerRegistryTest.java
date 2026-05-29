@@ -1,6 +1,6 @@
 package com.dtc.core.messaging;
 
-import com.dtc.core.messaging.handler.HttpMessageHandler;
+import com.dtc.core.messaging.handler.TcpMessageHandler;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,7 +17,7 @@ import static org.mockito.Mockito.*;
 public class MessageHandlerRegistryTest {
 
     @Mock
-    private HttpMessageHandler mockHandler;
+    private TcpMessageHandler mockHandler;
 
     private MessageHandlerRegistry registry;
     private AutoCloseable mocks;

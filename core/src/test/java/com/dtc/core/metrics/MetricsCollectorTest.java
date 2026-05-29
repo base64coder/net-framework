@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
+import java.lang.reflect.Method;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -63,19 +64,16 @@ class MetricsCollectorTest {
     }
 
     @Test
-    void testCollectMetrics() throws InterruptedException {
+    void testCollectMetrics() throws Exception {
         when(metricsRegistry.getAllCounters()).thenReturn(java.util.Map.of("counter1", 10L));
         when(metricsRegistry.getAllGauges()).thenReturn(java.util.Map.of("gauge1", 20L));
-        
-        metricsCollector.start();
-        
-        // 等待收集器执行一次
-        Thread.sleep(2000);
-        
-        verify(metricsRegistry, atLeastOnce()).getAllCounters();
-        verify(metricsRegistry, atLeastOnce()).getAllGauges();
-        
-        metricsCollector.stop();
+
+        Method collectMetrics = MetricsCollector.class.getDeclaredMethod("collectMetrics");
+        collectMetrics.setAccessible(true);
+        collectMetrics.invoke(metricsCollector);
+
+        verify(metricsRegistry).getAllCounters();
+        verify(metricsRegistry).getAllGauges();
     }
 }
 

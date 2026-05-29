@@ -166,6 +166,70 @@ public enum Mqtt5ReasonCode {
         }
         return null;
     }
+
+    /** CONNACK / PUBACK 等：0x00 表示成功 */
+    public static Mqtt5ReasonCode fromConnAckValue(int value) {
+        if (value == SUCCESS.value) {
+            return SUCCESS;
+        }
+        Mqtt5ReasonCode code = fromValue(value);
+        return code != null ? code : UNSPECIFIED_ERROR;
+    }
+
+    /** DISCONNECT：0x00 表示正常断开 */
+    public static Mqtt5ReasonCode fromDisconnectValue(int value) {
+        if (value == NORMAL_DISCONNECTION.value) {
+            return NORMAL_DISCONNECTION;
+        }
+        Mqtt5ReasonCode code = fromValue(value);
+        return code != null ? code : NORMAL_DISCONNECTION;
+    }
+
+    /** PUBACK / PUBREC / PUBREL / PUBCOMP 等：0x00 表示成功 */
+    public static Mqtt5ReasonCode fromPubAckValue(int value) {
+        if (value == SUCCESS.value) {
+            return SUCCESS;
+        }
+        Mqtt5ReasonCode code = fromValue(value);
+        return code != null ? code : SUCCESS;
+    }
+
+    /** SUBACK / UNSUBACK 单条 reason：按 QoS 授予语义解析 0x00–0x02 */
+    public static Mqtt5ReasonCode fromSubAckValue(int value) {
+        return switch (value) {
+            case 0x00 -> GRANTED_QOS_0;
+            case 0x01 -> GRANTED_QOS_1;
+            case 0x02 -> GRANTED_QOS_2;
+            default -> {
+                Mqtt5ReasonCode code = fromValue(value);
+                yield code != null ? code : UNSPECIFIED_ERROR;
+            }
+        };
+    }
+
+    /** AUTH：0x00 继续认证，0x18 继续认证，0x19 重新认证 */
+    public static Mqtt5ReasonCode fromAuthValue(int value) {
+        if (value == CONTINUE_AUTHENTICATION.value) {
+            return CONTINUE_AUTHENTICATION;
+        }
+        if (value == RE_AUTHENTICATE.value) {
+            return RE_AUTHENTICATE;
+        }
+        Mqtt5ReasonCode code = fromValue(value);
+        return code != null ? code : CONTINUE_AUTHENTICATION;
+    }
+
+    /** UNSUBACK：0x00 成功，0x11 无订阅 */
+    public static Mqtt5ReasonCode fromUnsubAckValue(int value) {
+        if (value == SUCCESS.value) {
+            return SUCCESS;
+        }
+        if (value == NO_SUBSCRIPTION_EXISTED.value) {
+            return NO_SUBSCRIPTION_EXISTED;
+        }
+        Mqtt5ReasonCode code = fromValue(value);
+        return code != null ? code : SUCCESS;
+    }
     
     /**
      * 检查是否为成功码

@@ -9,12 +9,7 @@ import io.netty.channel.ChannelPipeline;
 import io.netty.handler.codec.LengthFieldBasedFrameDecoder;
 import io.netty.handler.codec.LengthFieldPrepender;
 import io.netty.handler.codec.http.HttpObjectAggregator;
-import io.netty.handler.codec.http.HttpRequestDecoder;
-import io.netty.handler.codec.http.HttpResponseEncoder;
 import io.netty.handler.codec.http.websocketx.WebSocketServerProtocolHandler;
-import io.netty.handler.stream.ChunkedWriteHandler;
-import io.netty.handler.timeout.ReadTimeoutHandler;
-import io.netty.handler.timeout.WriteTimeoutHandler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -51,7 +46,6 @@ public class PipelineConfigurer {
     @NotNull
     private Map<String, BiConsumer<ChannelPipeline, ProtocolExtension>> initializePipelineConfigurers() {
         return Map.of(
-                "http", this::configureHttpPipeline,
                 "websocket", this::configureWebSocketPipeline,
                 "mqtt", this::configureMqttPipeline,
                 "tcp", this::configureTcpPipeline,
@@ -77,19 +71,6 @@ public class PipelineConfigurer {
             log.warn("未知协议: {}，使用默认 pipeline", protocolName);
             configureDefaultPipeline(pipeline, extension);
         }
-    }
-
-    /**
-     * 配置 HTTP Pipeline。
-     */
-    private void configureHttpPipeline(@NotNull ChannelPipeline pipeline, @NotNull ProtocolExtension extension) {
-        int timeoutSeconds = 300;
-        pipeline.addLast("httpRequestDecoder", new HttpRequestDecoder());
-        pipeline.addLast("httpResponseEncoder", new HttpResponseEncoder());
-        pipeline.addLast("httpObjectAggregator", new HttpObjectAggregator(65536));
-        pipeline.addLast(new ChunkedWriteHandler());
-        pipeline.addLast(new ReadTimeoutHandler(timeoutSeconds));
-        pipeline.addLast(new WriteTimeoutHandler(timeoutSeconds));
     }
 
     /**

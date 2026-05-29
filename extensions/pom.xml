@@ -24,11 +24,6 @@
     </build>
     <packaging>pom</packaging>
 
-    <!-- 所有扩展模块都需要的基础依赖 -->
-    <!-- 虽然在子模块中也声明了这些依赖，但在父模块中声明可以：
-         1. 确保所有子模块都继承这些基础依赖
-         2. 统一管理版本
-         3. 满足 Maven 编译检查要求 -->
     <dependencies>
         <dependency>
             <groupId>com.dtc</groupId>
@@ -44,7 +39,6 @@
 
     <modules>
         <module>custom-extension</module>
-        <module>http-extension</module>
         <module>mqtt-extension</module>
         <module>tcp-extension</module>
         <module>udp-extension</module>

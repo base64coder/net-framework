@@ -1,8 +1,9 @@
 package com.dtc.core.network.mqtt.message.mqtt5;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -34,8 +35,12 @@ class Mqtt5ReasonCodeTest {
     void testFromValue() {
         for (Mqtt5ReasonCode code : Mqtt5ReasonCode.values()) {
             Mqtt5ReasonCode fromValue = Mqtt5ReasonCode.fromValue(code.getValue());
-            assertEquals(code, fromValue);
+            assertNotNull(fromValue, "fromValue should resolve value for " + code);
+            assertEquals(code.getValue(), fromValue.getValue());
         }
+        assertEquals(Mqtt5ReasonCode.SUCCESS, Mqtt5ReasonCode.fromConnAckValue(0x00));
+        assertEquals(Mqtt5ReasonCode.NORMAL_DISCONNECTION, Mqtt5ReasonCode.fromDisconnectValue(0x00));
+        assertEquals(Mqtt5ReasonCode.GRANTED_QOS_0, Mqtt5ReasonCode.fromSubAckValue(0x00));
     }
     
     @Test

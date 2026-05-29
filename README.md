@@ -1,6 +1,8 @@
 # Network Service Template
 
-基于 Netty 和 LMAX Disruptor 的高性能、模块化网络服务框架模板。它不仅支持网络协议的热插拔扩展，还内置了强大的持久化层和分布式事务支持，旨在为开发者提供一个低延迟、高吞吐、易扩展的下一代网络应用基座。
+基于 Netty 和 LMAX Disruptor 的高性能、模块化网络服务框架模板。它支持网络协议的热插拔扩展，旨在为开发者提供一个低延迟、高吞吐、易扩展的下一代**长连接网关**基座。业务持久化建议由独立服务承担（如 MyBatis-Flex），本仓库不再内置 ORM / 事务栈。
+
+> **game-gateway 分支**：本仓库已移除 HTTP/Servlet 垂直栈（`http-extension`、`net-web`、`net-http-mvc`、`net-netty-servlet` 及 `core/network/http`）。默认构建为**游戏网关**：TCP / WebSocket / MQTT / UDP / Custom。Account/Admin REST 建议独立 HTTP 服务（见 [项目改造计划.md](项目改造计划.md)、[棋牌游戏后端架构设计.md](棋牌游戏后端架构设计.md)）。
 
 ## 🚀 项目特性
 
@@ -10,27 +12,20 @@
   - **Disruptor 核心** - 引入 [LMAX Disruptor](https://lmax-exchange.github.io/disruptor/) 无锁环形队列作为核心消息总线，实现纳秒级消息分发。
   - **零拷贝** - 优化的缓冲区管理和高效的 Protobuf 序列化支持。
 
-- **💾 强大的持久化层 (Robust Persistence)**
-
-  - **多方言支持** - 内置 MySQL, PostgreSQL, H2 等多种数据库方言适配 (`Dialect`)。
-  - **读写分离** - 支持主从 (`Master-Slave`) 多数据源智能路由，通过 `@Transactional(readOnly=true)` 自动切换。
-  - **分布式事务** - 内置轻量级分布式事务管理器，支持跨服务的全局事务协调 (`@DistributedTransactional`)。
-
 - **🏗️ Guice 与模块化边界**
             
   - **依赖注入** - 使用 **Google Guice** 组装 `core` 与各框架模块；支持 `jakarta.inject`、SPI（`ModuleProvider` / `com.google.inject.Module`）扩展。
-  - **横切与事务** - 事务、响应包装、校验等以 **Guice `bindInterceptor` + AOP Alliance `MethodInterceptor`** 为主（见 `PersistenceModule`、`ValidationModule` 等）。
-  - **HTTP 与 Web 栈解耦** - 内核通过 **`net-api`** 的 **`HttpRequestDispatching`** 派发 HTTP；**`net-netty-servlet`** 提供 `RequestEntity` 与 Servlet API 适配；可选 **`net-http-mvc`** 串联 **`net-web`** 的 `DispatcherServlet`（**`core` 不依赖 `net-web`**）。
+  - **横切能力** - 校验、响应包装等以 **Guice `bindInterceptor` + AOP Alliance `MethodInterceptor`** 为主（见 `ValidationModule` 等）。
+  - **协议无关实体** - `RequestEntity` / `ResponseEntity`、`GlobalExceptionHandler`、JSON 信封供 TCP/WebSocket 等共用。
 
 - **🌐 全栈协议支持**
 
-  - **多协议接入** - 内置 HTTP/HTTPS, WebSocket, TCP, MQTT, UDP 支持。
+  - **多协议接入** - 内置 WebSocket、TCP、MQTT、UDP、Custom 支持（HTTP REST 栈已自 game-gateway 分支移除）。
   - **热插拔扩展** - 协议层采用 SPI 设计，支持运行时动态加载/卸载协议扩展。
 
 - **🛠️ 开发者友好**
-  - **注解驱动** - 使用 `@RestController`, `@GetMapping`, `@PostMapping`, `@Inject`, `@Repository`, `@Transactional` 等注解简化开发。
-  - **Web 框架** - 类似 Spring Boot 的注解驱动 Web 开发体验。
-  - **模块化设计** - 清晰的 **`framework/net-api`**、`core`、`framework/*` 与 **`extensions/*`** 分层；协议与 SPI 定义见 **`com.dtc.api`**（`net-api` 模块）。
+  - **注解驱动** - 使用 `@TcpHandler`、`@Inject`、`@Repository`（IoC 标记）等注解；组件扫描与 Guice 组装见 `core/bootstrap/ioc`。
+  - **模块化设计** - 清晰的 **`framework/net-api`**、`core`、`framework/*` 与 **`extensions/*`** 分层。
   - **完备的监控** - 内置指标收集 (`Metrics`)、健康检查 (`HealthCheck`) 和系统诊断。
 
 ## 📁 项目结构
@@ -39,20 +34,16 @@
 
 ```
 net-framework/                       # 仓库根（Maven 聚合工程）
-├── core/                            # 核心：Netty、Disruptor、消息队列、Guice 启动模块、HTTP 路由等
+├── core/                            # 核心：Netty、Disruptor、消息队列、Guice、协议 Handler
 ├── framework/
-│   ├── net-annotations/             # 统一注解（Web、持久化、配置等）
-│   ├── net-api/                     # 协议无关 API / SPI（含 HTTP 派发契约 HttpRequestDispatching 等）
-│   ├── net-cluster/                 # 集群与 RPC（cluster-common、cluster-rpc、cluster-raft 等）
-│   ├── net-persistent/              # 持久化（Repository、事务、Dialect 等）
-│   ├── net-netty-servlet/           # RequestEntity ↔ Servlet API 适配（不依赖 net-web）
-│   ├── net-web/                     # Servlet 前端控制器、HandlerMapping/Adapter 等（Guice 装配）
-│   └── net-http-mvc/                # 可选：Servlet MVC 与内核路由串联（ModuleProvider；依赖 net-web）
-├── extensions/                      # 协议扩展（HTTP、MQTT、WebSocket、TCP、UDP、Custom 等）
+│   ├── net-annotations/             # 统一注解（配置、协议 Handler 等）
+│   ├── net-api/                     # 协议无关 API / SPI（ProtocolExtension 等）
+│   └── net-cluster/                 # 集群与 RPC
+├── extensions/                      # TCP、MQTT、WebSocket、UDP、Custom 协议扩展
 └── docs/                            # 架构与流程文档
 ```
 
-**设计原则**：**`core`** 负责运行时与消息主链，**不**再直接依赖 **`net-web`**；需要注解 Servlet MVC 路径时在 classpath 上加入 **`net-http-mvc`**（参见 **`plan.md`** 阶段 A5）。持久化由 **`net-persistent`** 提供；扩展依赖 **`net-api`** / **`core`** 等已声明的模块。
+**设计原则**：**`core`** 负责运行时与消息主链；扩展依赖 **`net-api`** / **`core`**；业务库访问在网关进程外独立实现。
 
 ## 🏗️ 核心架构
 
@@ -66,13 +57,11 @@ graph TD
     Extension --> Api[net-api 契约与 SPI]
     Extension --> Core[core 运行时与队列]
     Api --> Core
-    FrameworkOther[framework: net-persistent / net-web / …] --> Core
+    FrameworkOther[framework: net-cluster / …] --> Core
     Extension --> FrameworkOther
 ```
 
-- **核心层（`core`）**：Netty、Disruptor、消息消费与协议 Handler、Guice 组装；**默认** HTTP 派发实现仅走路由（`HttpRequestDispatching` 绑定见 `HttpDispatchModuleProvider`）。
-- **持久化（`net-persistent`）**：JDBC、事务、方言等（可被子模块依赖）。
-- **Web（`net-web`）**：Servlet 调度与 MVC 相关类型；**可选集成模块 `net-http-mvc`** 将其与 **`core`** HTTP 路由串联。
+- **核心层（`core`）**：Netty、Disruptor、消息消费与协议 Handler、Guice 组装。
 - **扩展层**：各协议 JAR，依赖 **`net-api`** / **`core`** 等；详见各 `extensions/*-extension/pom.xml`。
 
 ### 消息处理流水线
@@ -118,68 +107,17 @@ cd distribution/target/network-service-1.0.0
 
 ## 🔧 开发指南
 
-### 1. 声明持久化 Repository
-
-框架提供了类似 Spring Data 的 `JdbcRepository`：
+### 1. 协议 Handler（TCP 示例）
 
 ```java
-// 1. 定义实体
-@Table(name = "users")
-public class User {
-    @Id(keyType = KeyType.AUTO)
-    private Long id;
-    private String username;
-}
-
-// 2. 声明 Repository
-@Repository
-public class UserRepository extends JdbcRepository<User, Long> {
-    @Inject
-    public UserRepository(DataSourceProvider provider) { super(provider); }
-}
-
-// 3. 使用事务 (支持读写分离)
-@Service
-public class UserService {
-    @Inject UserRepository userRepo;
-
-    @Transactional(readOnly = false) // 自动路由到主库，并在异常时回滚
-    public void createUser(User user) {
-        userRepo.save(user);
-    }
-
-    @DistributedTransactional // 开启分布式全局事务
-    public void createGlobalUser(User user) {
-        // ...
-    }
+@TcpHandler("login")
+public ResponseEntity<String> login(ChannelHandlerContext ctx, String payload) {
+    // 解析 payload，执行业务…
+    return ResponseEntity.ok("{\"ok\":true}");
 }
 ```
 
-### 2. 使用 Web 框架（类似 Spring Boot）
-
-框架提供了注解驱动的 Web 开发体验：
-
-```java
-@RestController
-@RequestMapping("/api/users")
-public class UserController {
-
-    @Inject
-    private UserService userService;
-
-    @GetMapping("/{id}")
-    public ResponseEntity<User> getUser(@PathVariable Long id) {
-        User user = userService.findById(id);
-        return ResponseEntity.ok(user);
-    }
-
-    @PostMapping
-    public ResponseEntity<User> createUser(@RequestBody User user) {
-        User saved = userService.save(user);
-        return ResponseEntity.ok(saved);
-    }
-}
-```
+更多协议见 [TCP 请求处理逻辑](TCP_REQUEST_PROCESSING_LOGIC.md) 与各 `extensions/*-extension`。
 
 ### 3. 自定义协议扩展
 
@@ -240,13 +178,13 @@ public class CustomExceptionHandler {
 - **网络指标**: 连接数、吞吐量、包大小分布。
 - **Disruptor 指标**: 队列深度、消费延迟、生产速率。
 
-可以通过 `DiagnosticService` 或暴露的 HTTP 端点获取。
+可以通过 `DiagnosticService` 或自定义监控扩展获取。
 
 ## 🔄 统一处理架构
 
 ### 核心设计理念
 
-框架采用**统一处理架构**，所有协议（HTTP、TCP、UDP、WebSocket、MQTT、Custom）都遵循相同的处理流程：
+框架采用**统一处理架构**，长连接协议（TCP、UDP、WebSocket、MQTT、Custom）遵循相同的 Disruptor 异步处理流程：
 
 1. **异步消息队列** - 所有协议通过 Disruptor 队列进行异步处理
 2. **统一实体类** - RequestEntity 和 ResponseEntity 支持所有协议
@@ -266,11 +204,7 @@ public class CustomExceptionHandler {
 协议扩展层转换 → 发送响应
 ```
 
-详细处理流程请参考：
-
-- [HTTP 请求处理逻辑](HTTP_REQUEST_PROCESSING_LOGIC.md) - 完整的处理流程和统一设计分析
-- [TCP 请求处理逻辑](TCP_REQUEST_PROCESSING_LOGIC.md) - TCP 协议处理流程
-- [HTTP 处理流程更新](HTTP_PROCESSING_FLOW_UPDATE.md) - HTTP 处理流程更新说明
+详细处理流程请参考 [TCP 请求处理逻辑](TCP_REQUEST_PROCESSING_LOGIC.md)。
 
 ## 💡 项目现状与设计验证
 
@@ -280,32 +214,23 @@ public class CustomExceptionHandler {
 | :--------------------- | :---------- | :------------------------------------------------------------------------------------------------------------------------------- |
 | **基于 Netty**         | ✅ 已实现   | 核心通信层 (`core/network/netty`) 封装了 Netty，提供了健壮的 NIO 通信基座。                                                      |
 | **高性能 (High Perf)** | ✅ 超预期   | 引入 **LMAX Disruptor** (`core/queue/DisruptorQueue`) 作为核心消息总线，实现了 IO 线程与业务线程的无锁解耦，已实现背压处理机制。 |
-| **持久化与事务**       | ✅ 已实现   | 实现了多方言 JDBC 封装、**读写分离** (`RoutingDataSource`) 和 **分布式事务** (`GlobalTransactionManager`)。                      |
+| **持久化与事务**       | ❌ 已移除   | 自研 `JdbcRepository`、读写分离、分布式事务已删除；业务库请用独立服务（如 MyBatis-Flex） |
 | **模块化/热插拔**      | ✅ 已实现   | 工程结构清晰；**Guice** 模块化组装 + **SPI**（`ModuleProvider`）扩展。                                                          |
-| **多协议支持**         | ✅ 已实现   | 内置 HTTP, TCP, WebSocket, MQTT, UDP 及 Custom 协议支持。                                                                        |
-| **Web 框架**           | ✅ 已实现   | 注解驱动的 Web 框架，支持 `@RestController`, `@GetMapping`, `@PostMapping` 等注解。                                              |
+| **多协议支持**         | ✅ 已实现   | TCP、WebSocket、MQTT、UDP、Custom（HTTP REST 栈已移除）。                                                                        |
+| **网关 Handler**       | ✅ 演进中  | `@TcpHandler` 等注解路由；opcode/Protobuf 路由见 [项目改造计划.md](项目改造计划.md) G1。                                              |
 | **IoC / 组装**         | ✅ 已迁移   | **Google Guice**（`core/bootstrap/ioc`）；已移除自研 **`net-beans` / `net-context` / `net-aop`** 等（见 **`删除模块.md`**）。        |
 | **异常处理**           | ✅ 已实现   | ✅ 已实现 `@ControllerAdvice` 和 `@ExceptionHandler`，协议无关的统一异常处理。                                                   |
 | **数据验证**           | ✅ 已实现   | ✅ Bean Validation 已完整集成，支持 `@Valid` 和所有验证注解。                                                                    |
 | **AOP 支持**           | ⚠️ 演进中  | 事务/校验/包装等多以 **AOP Alliance `MethodInterceptor` + Guice** 实现；**AspectJ 风格注解栈**与仓库实际能力请以代码与测试为准。 |
-| **关系映射**           | ✅ 已实现   | ✅ @OneToOne、@OneToMany、@ManyToOne、@ManyToMany 已实现，支持外键和中间表关联。                                                 |
+| **关系映射**           | ❌ 已移除   | 自研 `@OneToOne` / `@ManyToMany` 等 ORM 注解已删除 |
 | **统一实体**           | ✅ 已实现   | ✅ RequestEntity 和 ResponseEntity 已实现，协议无关，支持所有协议扩展。                                                          |
 | **国际化**             | ⚠️ 部分实现 | 已有 `MessageSource` 接口和实现，但需要完善 Web 层集成。                                                                         |
 
 ### 最新改进
 
 - ✅ **UDP 支持** - 完整实现 UDP 协议扩展
-- ✅ **Web 框架注解驱动** - 实现 `@RestController`, `@GetMapping`, `@PostMapping` 等注解
-- ✅ **Disruptor 背压处理** - 实现超时、拒绝策略、监控指标
-- ✅ **分布式事务检测** - 实现 RPC 调用上下文检测机制
-- ✅ **AOP 注解支持** - 实现完整的 AspectJ 风格 AOP 注解（@Aspect、@Before、@Around 等）
-- ✅ **关系映射注解** - 实现 @OneToOne、@OneToMany、@ManyToOne、@ManyToMany，支持外键和中间表关联
-- ✅ **统一实体类** - 实现协议无关的 RequestEntity 和 ResponseEntity，支持所有协议扩展
-- ✅ **统一异常处理** - 实现协议无关的 GlobalExceptionHandler，支持 @ControllerAdvice
-- ✅ **统一响应包装** - 实现 ResponseWrapperAdvice，自动包装为 ResponseEntity
-- ✅ **AOP 代理修复** - 修复 ByteBuddy 代理初始化问题
 - ✅ **Guice 迁移** - 自研 IoC/AOP 模块已移除，启动路径统一为 **Guice** + **`GuiceApplicationContext` 门面**（见 **`删除模块.md`**）
-- ✅ **HTTP 与 net-web 解耦** - **`HttpRequestDispatching`**（`net-api`）+ **`net-netty-servlet`** + 可选 **`net-http-mvc`**
+- ✅ **game-gateway** - 移除 HTTP/Servlet 垂直栈，默认长连接网关（见 [项目改造计划.md](项目改造计划.md) §2.5）
 
 ### 已知限制
 
@@ -321,18 +246,18 @@ public class CustomExceptionHandler {
 
 | 功能模块       | 完成度 | 状态说明                                                                                                  |
 | -------------- | ------ | --------------------------------------------------------------------------------------------------------- |
-| **Web 框架**   | 90%    | ✅ 注解驱动、全局异常处理、数据验证等主要在 **`core` + `net-web`** 路径；缺少文件上传和视图模板；**Servlet MVC 串联**见可选模块 **`net-http-mvc`** |
+| **网关 / Handler** | —      | ✅ TCP 帧与 `@TcpHandler`；G1 opcode 路由待做（见 **项目改造计划**） |
 | **IoC / 组装** | —      | ✅ **Guice** 为主；**`ApplicationContext`** 为薄门面（`GuiceApplicationContext`）；扩展与扫描逐步 **`Injector`** 化（见 **`plan.md`**） |
 | **AOP 支持**   | —      | ⚠️ **Guice 拦截器 + AOP Alliance** 与校验/事务等已接；**AspectJ 全注解栈**以仓库实际代码为准                                                |
-| **持久化**     | 85%    | ✅ 多方言支持、读写分离、分布式事务已实现，关系映射注解已实现（支持外键和中间表关联）                     |
-| **关系映射**   | 90%    | ✅ @OneToOne、@OneToMany、@ManyToOne、@ManyToMany 已实现，支持 `useForeignKey` 属性（默认使用中间表关联） |
+| **持久化**     | —      | ❌ 已移除；业务库由独立服务承担 |
+| **关系映射**   | —      | ❌ 已随自研 ORM 一并移除 |
 | **异常处理**   | 95%    | ✅ 全局异常处理已实现（@ControllerAdvice、@ExceptionHandler），协议无关的统一异常处理器已实现             |
 | **数据验证**   | 90%    | ✅ Bean Validation 已完整集成，支持 @Valid 和所有验证注解                                                 |
-| **统一实体**   | 90%    | ✅ RequestEntity 和 ResponseEntity 已实现，HTTP 扩展已完成，其他协议扩展待实现                            |
-| **响应包装**   | 95%    | ✅ ResponseWrapperAdvice 已实现，自动包装为 ResponseEntity 格式                                           |
-| **多协议支持** | 85%    | ✅ HTTP、TCP、WebSocket、MQTT、UDP 已实现，协议扩展机制已实现                                             |
+| **统一实体**   | 90%    | ✅ RequestEntity 和 ResponseEntity 已实现，TCP 等协议已落地                            |
+| **响应包装**   | 95%    | ✅ ResponseEnvelopeSupport / GlobalExceptionHandler JSON 信封                           |
+| **多协议支持** | 85%    | ✅ TCP、WebSocket、MQTT、UDP、Custom；HTTP REST 已移除                                             |
 | **配置管理**   | 80%    | ✅ 配置绑定、多环境、YAML 已实现，缺少配置中心集成                                                        |
-| **分布式事务** | 70%    | ⚠️ 基础功能已实现，RPC 检测已实现，需要完善 2PC 或 Saga 模式                                              |
+| **分布式事务** | —      | ❌ 已移除 |
 
 ### 与 Spring Framework 对比
 
@@ -350,14 +275,13 @@ public class CustomExceptionHandler {
 ### 已实现的核心特性
 
 1. ⚠️ **AOP** - 以 **Guice + AOP Alliance** 为事实路径；AspectJ 风格注解能力请对照源码与测试
-2. ✅ **关系映射注解** - @OneToOne、@OneToMany、@ManyToOne、@ManyToMany，支持外键和中间表关联（`useForeignKey` 属性）
-3. ✅ **统一实体类** - 协议无关的 RequestEntity 和 ResponseEntity，支持所有协议扩展
+2. ✅ **统一实体类** - 协议无关的 RequestEntity 和 ResponseEntity，支持所有协议扩展
 4. ✅ **统一异常处理** - 协议无关的 GlobalExceptionHandler，支持 @ControllerAdvice 和 @ExceptionHandler
 5. ✅ **统一响应包装** - ResponseWrapperAdvice 自动包装为 ResponseEntity
-6. ✅ **Web 框架注解驱动** - @RestController、@GetMapping、@PostMapping 等完整支持
+6. ✅ **协议 Handler** - `@TcpHandler` 等注解驱动路由
 7. ✅ **数据验证集成** - Bean Validation 完整集成，支持 @Valid 和所有验证注解
 8. ✅ **Guice 组装** - **`core/bootstrap/ioc`** 模块化 + **`ModuleProvider`** SPI；门面 **`ApplicationContext`**
-9. ✅ **多协议支持** - HTTP、WebSocket、TCP、UDP、MQTT 统一支持
+9. ✅ **多协议支持** - WebSocket、TCP、UDP、MQTT、Custom
 10. ✅ **高性能架构** - 基于 Disruptor 和 Netty 的高性能设计
 
 ### 待完善的功能
@@ -365,8 +289,7 @@ public class CustomExceptionHandler {
 1. ⚠️ **文件上传支持** - 需要实现 multipart/form-data 解析
 2. ⚠️ **视图模板引擎** - 需要支持 Thymeleaf、FreeMarker 等
 3. ⚠️ **测试框架集成** - 需要类似 Spring Boot Test 的测试支持
-4. ⚠️ **分布式事务增强** - 需要实现 2PC 或 Saga 模式
-5. ⚠️ **协议扩展能力** - 各协议扩展目录已存在，能力与测试覆盖仍不均衡（以 **`extensions/*`** 与文档为准）
+4. ⚠️ **协议扩展能力** - 各协议扩展目录已存在，能力与测试覆盖仍不均衡（以 **`extensions/*`** 与文档为准）
 6. ⚠️ **安全框架** - 需要集成认证授权框架
 7. ⚠️ **缓存抽象** - 需要提供缓存抽象层
 
@@ -374,7 +297,7 @@ public class CustomExceptionHandler {
 
 ### 统一处理架构
 
-所有协议（HTTP、TCP、UDP、WebSocket、MQTT、Custom）均采用相同的异步消息队列架构：
+所有长连接协议（TCP、UDP、WebSocket、MQTT、Custom）均采用相同的异步消息队列架构：
 
 ```
 客户端请求
@@ -447,7 +370,5 @@ NetworkMessageConsumer (队列消费者)
 
 详细处理流程请参考：
 
-- [HTTP 请求处理逻辑](HTTP_REQUEST_PROCESSING_LOGIC.md) - HTTP 协议详细处理流程
-- [TCP 请求处理逻辑](TCP_REQUEST_PROCESSING_LOGIC.md) - TCP 协议详细处理流程
-- [HTTP 处理流程更新](HTTP_PROCESSING_FLOW_UPDATE.md) - HTTP 处理流程更新说明
+详细处理流程请参考 [TCP 请求处理逻辑](TCP_REQUEST_PROCESSING_LOGIC.md)。
 

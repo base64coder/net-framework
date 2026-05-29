@@ -133,6 +133,9 @@ public class TcpMessageHandler {
             if (handler != null) {
                 try {
                     Object result = handler.invoke(ctx, dataString);
+                    if (result == null && handler.getMethod().getReturnType() == void.class) {
+                        return;
+                    }
                     sendHandlerResult(ctx, request, result);
                     return;
                 } catch (Exception e) {

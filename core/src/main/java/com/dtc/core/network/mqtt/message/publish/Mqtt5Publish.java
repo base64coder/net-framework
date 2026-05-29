@@ -138,6 +138,9 @@ public class Mqtt5Publish implements MqttMessage {
                 length += 2 + str.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
             } else if (prop.isBinaryValue()) {
                 length += 2 + prop.getBinaryValue().length;
+            } else if (prop.getValue() instanceof com.dtc.core.network.mqtt.message.mqtt5.Mqtt5UserProperty userProp) {
+                length += 2 + userProp.getKey().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+                length += 2 + userProp.getValue().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
             }
         }
         return length;
@@ -175,6 +178,9 @@ public class Mqtt5Publish implements MqttMessage {
                     buffer.writeInt(prop.getIntValue());
                 } else if (prop.isStringValue()) {
                     MqttCodecUtil.writeUtf8String(buffer, prop.getStringValue());
+                } else if (prop.getValue() instanceof com.dtc.core.network.mqtt.message.mqtt5.Mqtt5UserProperty userProp) {
+                    MqttCodecUtil.writeUtf8String(buffer, userProp.getKey());
+                    MqttCodecUtil.writeUtf8String(buffer, userProp.getValue());
                 } else if (prop.isBinaryValue()) {
                     byte[] data = prop.getBinaryValue();
                     buffer.writeShort(data.length);

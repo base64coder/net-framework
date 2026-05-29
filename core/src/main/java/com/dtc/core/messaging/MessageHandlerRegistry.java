@@ -1,5 +1,6 @@
 package com.dtc.core.messaging;
 
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -18,7 +19,10 @@ import com.dtc.annotations.web.UdpHandler;
 import com.dtc.annotations.web.WebSocketHandler;
 import com.dtc.api.annotations.NotNull;
 import com.dtc.api.annotations.Nullable;
+import com.dtc.core.bootstrap.scan.ComponentScanner;
 import com.google.inject.Injector;
+
+import jakarta.inject.Inject;
 
 /**
  * 消息处理器注册表
@@ -33,28 +37,54 @@ public class MessageHandlerRegistry {
     
     // 协议类型 -> 路由模式 -> 处理器方法列表（按优先级排序）
     private final Map<String, Map<String, List<HandlerMethod>>> handlers = new ConcurrentHashMap<>();
-    
+
     /**
-     * 扫描并注册消息处理器
-     * 
-     * @param injector Guice 注入器
-     * @param basePackage 扫描的基础包路径
+     * 清空已注册处理器（扩展热加载后重新扫描前调用）。
+     */
+    public void clear() {
+        handlers.clear();
+    }
+
+    /**
+     * 扫描并注册消息处理器（使用当前线程上下文 ClassLoader）。
      */
     public void scanAndRegister(@NotNull Injector injector, @NotNull String basePackage) {
-        log.info("Scanning message handlers in package: {}", basePackage);
-        
+        ClassLoader classLoader = Thread.currentThread().getContextClassLoader();
+        if (classLoader == null) {
+            classLoader = MessageHandlerRegistry.class.getClassLoader();
+        }
+        scanAndRegister(injector, basePackage, classLoader);
+    }
+
+    /**
+     * 扫描并注册消息处理器。
+     *
+     * @param injector Guice 注入器（解析 core 依赖）
+     * @param basePackage 基础包
+     * @param classLoader 扫描与加载 Handler 类的 ClassLoader（扩展 JAR 使用扩展 ClassLoader）
+     */
+    public void scanAndRegister(
+            @NotNull Injector injector,
+            @NotNull String basePackage,
+            @NotNull ClassLoader classLoader) {
+        log.info("Scanning message handlers in package: {} (classLoader={})",
+                basePackage, classLoader.getClass().getSimpleName());
+
         try {
-            List<Class<?>> classes = scanClasses(basePackage);
-            
+            List<Class<?>> classes = ComponentScanner.scanClasses(basePackage, classLoader);
+            int registeredClasses = 0;
+
             for (Class<?> clazz : classes) {
-                if (clazz.isAnnotationPresent(MessageHandler.class)) {
+                if (hasAnnotationNamed(clazz, MessageHandler.class.getName())) {
                     registerHandlerClass(injector, clazz);
+                    registeredClasses++;
                 }
             }
-            
-            log.info("✅ Registered message handlers for {} protocols", handlers.size());
+
+            log.info("✅ Scanned package {}: {} @MessageHandler classes, {} protocols registered",
+                    basePackage, registeredClasses, handlers.size());
         } catch (Exception e) {
-            log.error("Failed to scan message handlers", e);
+            log.error("Failed to scan message handlers in package: {}", basePackage, e);
         }
     }
     
@@ -63,86 +93,176 @@ public class MessageHandlerRegistry {
      */
     private void registerHandlerClass(@NotNull Injector injector, @NotNull Class<?> handlerClass) {
         try {
-            Object handlerInstance = injector.getInstance(handlerClass);
+            Object handlerInstance = createHandlerInstance(injector, handlerClass);
             if (handlerInstance == null) {
-                log.warn("Failed to get instance of handler class: {}", handlerClass.getName());
+                log.warn("Failed to create instance of handler class: {}", handlerClass.getName());
                 return;
             }
             
             Method[] methods = handlerClass.getDeclaredMethods();
             for (Method method : methods) {
-                // 注册UDP处理器
-                if (method.isAnnotationPresent(UdpHandler.class)) {
+                if (hasAnnotationNamed(method, UdpHandler.class.getName())) {
                     registerUdpHandler(handlerInstance, method);
                 }
-                
-                // 注册TCP处理器
-                if (method.isAnnotationPresent(TcpHandler.class)) {
+                if (hasAnnotationNamed(method, TcpHandler.class.getName())) {
                     registerTcpHandler(handlerInstance, method);
                 }
-                
-                // 注册WebSocket处理器
-                if (method.isAnnotationPresent(com.dtc.annotations.web.WebSocketHandler.class)) {
+                if (hasAnnotationNamed(method, WebSocketHandler.class.getName())) {
                     registerWebSocketHandler(handlerInstance, method);
                 }
-                
-                // 注册MQTT处理器
-                if (method.isAnnotationPresent(MqttHandler.class)) {
+                if (hasAnnotationNamed(method, MqttHandler.class.getName())) {
                     registerMqttHandler(handlerInstance, method);
                 }
             }
             
-            log.debug("Registered handler class: {}", handlerClass.getSimpleName());
+            log.info("Registered handler class: {} ({} methods)",
+                    handlerClass.getSimpleName(), methods.length);
         } catch (Exception e) {
             log.error("Failed to register handler class: {}", handlerClass.getName(), e);
         }
+    }
+
+    /**
+     * 优先 Guice 容器；扩展 ClassLoader 中的 Handler 通过 @Inject 构造器 + Injector 解析参数实例化。
+     */
+    @Nullable
+    private Object createHandlerInstance(@NotNull Injector injector, @NotNull Class<?> handlerClass) {
+        try {
+            return injector.getInstance(handlerClass);
+        } catch (Exception guiceError) {
+            log.debug("Guice cannot provide {}, using constructor injection: {}",
+                    handlerClass.getName(), guiceError.getMessage());
+        }
+
+        ClassLoader appClassLoader = MessageHandlerRegistry.class.getClassLoader();
+        try {
+            Constructor<?> constructor = findInjectConstructor(handlerClass);
+            Class<?>[] paramTypes = constructor.getParameterTypes();
+            Object[] args = new Object[paramTypes.length];
+            for (int i = 0; i < paramTypes.length; i++) {
+                Class<?> guiceType = Class.forName(paramTypes[i].getName(), false, appClassLoader);
+                args[i] = injector.getInstance(guiceType);
+            }
+            constructor.setAccessible(true);
+            return constructor.newInstance(args);
+        } catch (Exception e) {
+            log.error("Failed to instantiate handler class: {}", handlerClass.getName(), e);
+            return null;
+        }
+    }
+
+    private static boolean hasAnnotationNamed(@NotNull java.lang.reflect.AnnotatedElement element, @NotNull String name) {
+        for (java.lang.annotation.Annotation annotation : element.getAnnotations()) {
+            if (name.equals(annotation.annotationType().getName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @NotNull
+    private static Constructor<?> findInjectConstructor(@NotNull Class<?> handlerClass) throws NoSuchMethodException {
+        for (Constructor<?> constructor : handlerClass.getDeclaredConstructors()) {
+            if (hasAnnotationNamed(constructor, Inject.class.getName())) {
+                return constructor;
+            }
+        }
+        for (Constructor<?> constructor : handlerClass.getConstructors()) {
+            if (constructor.getParameterCount() == 0) {
+                return constructor;
+            }
+        }
+        if (handlerClass.getDeclaredConstructors().length == 1) {
+            return handlerClass.getDeclaredConstructors()[0];
+        }
+        throw new NoSuchMethodException("No suitable constructor for " + handlerClass.getName());
     }
     
     /**
      * 注册UDP处理器
      */
     private void registerUdpHandler(@NotNull Object handlerInstance, @NotNull Method method) {
-        UdpHandler annotation = method.getAnnotation(UdpHandler.class);
-        String route = annotation.value();
-        int priority = annotation.priority();
-        
-        registerHandler("UDP", route, handlerInstance, method, priority);
+        for (java.lang.annotation.Annotation annotation : method.getAnnotations()) {
+            if (!UdpHandler.class.getName().equals(annotation.annotationType().getName())) {
+                continue;
+            }
+            String route = readAnnotationString(annotation, "value", "");
+            int priority = readAnnotationInt(annotation, "priority", 0);
+            registerHandler("UDP", route, handlerInstance, method, priority);
+            return;
+        }
     }
     
     /**
      * 注册TCP处理器
      */
     private void registerTcpHandler(@NotNull Object handlerInstance, @NotNull Method method) {
-        TcpHandler annotation = method.getAnnotation(TcpHandler.class);
-        String route = annotation.value();
-        int priority = annotation.priority();
-        
-        registerHandler("TCP", route, handlerInstance, method, priority);
+        for (java.lang.annotation.Annotation annotation : method.getAnnotations()) {
+            if (!TcpHandler.class.getName().equals(annotation.annotationType().getName())) {
+                continue;
+            }
+            String route = readAnnotationString(annotation, "value", "");
+            int priority = readAnnotationInt(annotation, "priority", 0);
+            registerHandler("TCP", route, handlerInstance, method, priority);
+            return;
+        }
     }
     
     /**
      * 注册WebSocket处理器
      */
     private void registerWebSocketHandler(@NotNull Object handlerInstance, @NotNull Method method) {
-        WebSocketHandler annotation = method.getAnnotation(WebSocketHandler.class);
-        String route = annotation.value();
-        int priority = annotation.priority();
-        
-        registerHandler("WebSocket", route, handlerInstance, method, priority);
+        for (java.lang.annotation.Annotation annotation : method.getAnnotations()) {
+            if (!WebSocketHandler.class.getName().equals(annotation.annotationType().getName())) {
+                continue;
+            }
+            String route = readAnnotationString(annotation, "value", "");
+            int priority = readAnnotationInt(annotation, "priority", 0);
+            registerHandler("WebSocket", route, handlerInstance, method, priority);
+            return;
+        }
     }
     
     /**
      * 注册MQTT处理器
      */
     private void registerMqttHandler(@NotNull Object handlerInstance, @NotNull Method method) {
-        MqttHandler annotation = method.getAnnotation(MqttHandler.class);
-        String messageType = annotation.messageType();
-        String topic = annotation.topic();
-        int priority = annotation.priority();
-        
-        // MQTT使用消息类型+主题作为路由键
-        String route = messageType.isEmpty() ? topic : messageType + ":" + topic;
-        registerHandler("MQTT", route, handlerInstance, method, priority);
+        for (java.lang.annotation.Annotation annotation : method.getAnnotations()) {
+            if (!MqttHandler.class.getName().equals(annotation.annotationType().getName())) {
+                continue;
+            }
+            String messageType = readAnnotationString(annotation, "messageType", "");
+            String topic = readAnnotationString(annotation, "topic", "");
+            int priority = readAnnotationInt(annotation, "priority", 0);
+            String route = messageType.isEmpty() ? topic : messageType + ":" + topic;
+            registerHandler("MQTT", route, handlerInstance, method, priority);
+            return;
+        }
+    }
+
+    @NotNull
+    private static String readAnnotationString(
+            @NotNull java.lang.annotation.Annotation annotation,
+            @NotNull String member,
+            @NotNull String defaultValue) {
+        try {
+            Object value = annotation.annotationType().getMethod(member).invoke(annotation);
+            return value != null ? value.toString() : defaultValue;
+        } catch (ReflectiveOperationException e) {
+            return defaultValue;
+        }
+    }
+
+    private static int readAnnotationInt(
+            @NotNull java.lang.annotation.Annotation annotation,
+            @NotNull String member,
+            int defaultValue) {
+        try {
+            Object value = annotation.annotationType().getMethod(member).invoke(annotation);
+            return value instanceof Number number ? number.intValue() : defaultValue;
+        } catch (ReflectiveOperationException e) {
+            return defaultValue;
+        }
     }
     
     /**
@@ -256,14 +376,10 @@ public class MessageHandlerRegistry {
         
         return null;
     }
-    
-    /**
-     * 扫描类
-     */
-    @NotNull
-    private List<Class<?>> scanClasses(@NotNull String basePackage) {
-        // 使用ComponentScanner来扫描类
-        return com.dtc.core.web.ComponentScanner.scanClasses(basePackage);
+
+    /** 已注册协议数量（测试/诊断用）。 */
+    public int getProtocolCount() {
+        return handlers.size();
     }
     
     /**

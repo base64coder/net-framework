@@ -66,21 +66,6 @@
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>com.dtc</groupId>
-                <artifactId>net-web</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.dtc</groupId>
-                <artifactId>net-netty-servlet</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.dtc</groupId>
-                <artifactId>net-http-mvc</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
                 <groupId>org.jetbrains</groupId>
                 <artifactId>annotations</artifactId>
                 <version>${jetbrains-annotation.version}</version>

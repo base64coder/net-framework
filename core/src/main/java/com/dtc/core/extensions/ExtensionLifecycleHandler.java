@@ -590,8 +590,8 @@ public class ExtensionLifecycleHandler {
             log.info("Loading extension JAR: {} for extension: {}", jarFile, extensionId);
             List<URL> urls = buildClasspathUrls(jarFile, extensionDir);
 
-            // 使用自定义类加载器，优先从父类加载器加载框架类
-            ClassLoader parentClassLoader = Thread.currentThread().getContextClassLoader();
+            // 使用应用 ClassLoader 作为父加载器（ForkJoinPool 线程的 ContextClassLoader 可能不含 net-api/core）
+            ClassLoader parentClassLoader = ExtensionLifecycleHandler.class.getClassLoader();
             if (parentClassLoader == null) {
                 parentClassLoader = ClassLoader.getSystemClassLoader();
             }
@@ -616,7 +616,8 @@ public class ExtensionLifecycleHandler {
         private static final String[] FRAMEWORK_PACKAGES = {
             "com.dtc.core.",
             "com.dtc.framework.",
-            "com.dtc.api."
+            "com.dtc.api.",
+            "com.dtc.annotations."
         };
         
         public ExtensionClassLoader(URL[] urls, ClassLoader parent) {
@@ -1180,9 +1181,7 @@ public class ExtensionLifecycleHandler {
     private Object[] getDependencyArgs(@NotNull String extensionId) {
         try {
             // 根据扩展ID获取对应的依赖参数
-            if ("http-extension".equals(extensionId)) {
-                return getHttpExtensionDependencies();
-            } else if ("mqtt-extension".equals(extensionId)) {
+            if ("mqtt-extension".equals(extensionId)) {
                 return getMqttExtensionDependencies();
             } else if ("tcp-extension".equals(extensionId)) {
                 return getTcpExtensionDependencies();
@@ -1197,43 +1196,6 @@ public class ExtensionLifecycleHandler {
             return new Object[0];
         } catch (Exception e) {
             log.warn("Failed to get dependencies for extension: {}, using empty args", extensionId, e);
-            return new Object[0];
-        }
-    }
-
-    /**
-     * 获取 HTTP 扩展的依赖参数
-     */
-    @NotNull
-    private Object[] getHttpExtensionDependencies() {
-        try {
-            log.info("🔍 Attempting to get HTTP extension dependencies from IoC container...");
-
-            // 从 Guice Injector 获取依赖
-            Object[] dependencies = new Object[8];
-
-            try {
-                dependencies[0] = injector.getInstance(com.dtc.core.network.http.HttpServer.class);
-                dependencies[1] = injector.getInstance(com.dtc.core.network.http.HttpRequestHandler.class);
-                dependencies[2] = injector.getInstance(com.dtc.core.network.http.HttpResponseHandler.class);
-                dependencies[3] = injector.getInstance(com.dtc.core.network.http.HttpRouteManager.class);
-                dependencies[4] = injector.getInstance(com.dtc.core.network.http.HttpMiddlewareManager.class);
-                dependencies[5] = injector.getInstance(com.dtc.core.messaging.NetworkMessageQueue.class);
-                dependencies[6] = injector.getInstance(com.dtc.core.statistics.StatisticsCollector.class);
-                dependencies[7] = injector; // 传递 Injector 给扩展以便获取其他依赖
-
-                log.info("✅ Successfully obtained {} HTTP extension dependencies from IoC container",
-                        dependencies.length);
-                return dependencies;
-
-            } catch (Exception e) {
-                log.warn("⚠️  Failed to get HTTP dependencies from IoC container: {}", e.getMessage());
-                log.warn("⚠️  This will cause ByteBuddy enhancement to fail and fall back to simple wrapper");
-                return new Object[0];
-            }
-
-        } catch (Exception e) {
-            log.error("Failed to get HTTP extension dependencies", e);
             return new Object[0];
         }
     }

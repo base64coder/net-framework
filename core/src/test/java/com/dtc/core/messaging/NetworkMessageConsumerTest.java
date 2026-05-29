@@ -22,9 +22,6 @@ public class NetworkMessageConsumerTest {
     private StatisticsCollector mockStatisticsCollector;
 
     @Mock
-    private HttpMessageHandler mockHttpHandler;
-
-    @Mock
     private WebSocketMessageHandler mockWebSocketHandler;
 
     @Mock
@@ -50,7 +47,6 @@ public class NetworkMessageConsumerTest {
         mocks = MockitoAnnotations.openMocks(this);
         consumer = new NetworkMessageConsumer(
                 mockStatisticsCollector,
-                mockHttpHandler,
                 mockWebSocketHandler,
                 mockMqttHandler,
                 mockTcpHandler,
@@ -65,11 +61,11 @@ public class NetworkMessageConsumerTest {
     }
 
     @Test
-    @DisplayName("测试消费HTTP消息")
-    void testConsumeHttpMessage() {
+    @DisplayName("测试消费TCP消息")
+    void testConsumeTcpMessage() {
         NetworkMessageEvent event = NetworkMessageEvent.builder()
                 .eventId("test-001")
-                .protocolType("HTTP")
+                .protocolType("TCP")
                 .message("test message")
                 .channelContext(mockContext)
                 .build();
@@ -78,6 +74,7 @@ public class NetworkMessageConsumerTest {
         
         verify(mockStatisticsCollector, times(1)).onRequestStart();
         verify(mockStatisticsCollector, times(1)).onRequestComplete(anyLong());
+        verify(mockTcpHandler, times(1)).handleMessage(any());
     }
 
     @Test

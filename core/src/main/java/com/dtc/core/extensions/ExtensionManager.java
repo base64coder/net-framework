@@ -184,4 +184,12 @@ public class ExtensionManager {
     public int getExtensionCount() {
         return extensions.size();
     }
+
+    /**
+     * 已注册扩展的 ClassLoader（用于扫描扩展内 @MessageHandler）。
+     */
+    @NotNull
+    public Map<String, ClassLoader> getExtensionClassLoaders() {
+        return Map.copyOf(extensionClassLoaders);
+    }
 }

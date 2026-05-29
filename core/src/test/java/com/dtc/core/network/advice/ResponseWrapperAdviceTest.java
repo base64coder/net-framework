@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
@@ -13,8 +15,8 @@ import org.mockito.MockitoAnnotations;
 
 import com.dtc.core.network.RequestEntity;
 import com.dtc.core.network.ResponseEntity;
-import com.dtc.core.web.i18n.I18nMessageHandler;
-import com.dtc.framework.aop.MethodInvocation;
+import com.dtc.core.network.i18n.I18nMessageHandler;
+import org.aopalliance.intercept.MethodInvocation;
 
 import java.util.HashMap;
 import java.util.Locale;
@@ -68,7 +70,7 @@ class ResponseWrapperAdviceTest {
         
         when(invocation.proceed()).thenReturn(responseEntity);
         when(invocation.getArguments()).thenReturn(new Object[]{request});
-        when(i18nHandler.processResponseEntity(responseEntity, Locale.SIMPLIFIED_CHINESE))
+        when(i18nHandler.processResponseEntity(eq(responseEntity), any(Locale.class)))
             .thenReturn(processedEntity);
         
         // 执行测试
@@ -80,7 +82,7 @@ class ResponseWrapperAdviceTest {
         ResponseEntity<?> resultEntity = (ResponseEntity<?>) result;
         assertEquals("操作成功", resultEntity.getMessage());
         
-        verify(i18nHandler).processResponseEntity(responseEntity, Locale.SIMPLIFIED_CHINESE);
+        verify(i18nHandler).processResponseEntity(eq(responseEntity), any(Locale.class));
     }
     
     @Test

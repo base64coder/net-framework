@@ -1,6 +1,7 @@
 package com.dtc.core.bootstrap.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -32,7 +33,7 @@ class HttpServiceConfigurationTest {
 
             assertEquals(8080, config.getPort());
             assertEquals("0.0.0.0", config.getHost());
-            assertTrue(config.isEnabled());
+            assertFalse(config.isEnabled());
             assertEquals(1000, config.getMaxConnections());
             assertTrue(config.isCorsEnabled());
 

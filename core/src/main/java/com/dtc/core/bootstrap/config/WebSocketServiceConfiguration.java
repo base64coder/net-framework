@@ -13,7 +13,7 @@ import com.dtc.framework.annotations.ConfigurationProperties;
 @Component
 public class WebSocketServiceConfiguration {
     
-    private int port = 8081;
+    private int port = 8082;
     private String host = "0.0.0.0";
     private boolean enabled = true;
     private int maxFrameSize = 65536;

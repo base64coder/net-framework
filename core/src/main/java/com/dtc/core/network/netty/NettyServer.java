@@ -91,11 +91,20 @@ public class NettyServer {
                 } else {
                     // 仅为已加载且已启动的协议扩展绑定端口（TCP 与 UDP 分流）
                     for (ProtocolExtension extension : protocolExtensions) {
-                        if (isUdpProtocol(extension)) {
-                            startUdpServer(extension);
-                        } else {
-                            startProtocolServer(extension);
+                        try {
+                            if (isUdpProtocol(extension)) {
+                                startUdpServer(extension);
+                            } else {
+                                startProtocolServer(extension);
+                            }
+                        } catch (Exception e) {
+                            log.error("⚠️  Failed to bind {} on port {} — skipping this protocol",
+                                    extension.getProtocolName(), extension.getDefaultPort(), e);
                         }
+                    }
+                    if (serverChannels.isEmpty()) {
+                        throw new IllegalStateException(
+                                "No protocol ports could be bound; check port conflicts or extension configuration");
                     }
                 }
 

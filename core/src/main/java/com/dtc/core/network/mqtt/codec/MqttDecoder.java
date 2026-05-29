@@ -46,14 +46,12 @@ public class MqttDecoder {
             return decodeConnectMessage(buffer);
         }
         
-        // 对于非 CONNECT 消息，需要从上下文获取协议版本
-        // 简化实现：先尝试 MQTT 5.0，如果失败再尝试 3.1.1
+        // 先尝试 MQTT 5.0；若 5.0 解码失败（如 3.x 帧），回退 3.1.1
         MqttMessage message = Mqtt5Decoder.decode(buffer);
         if (message != null) {
             return message;
         }
-        
-        // 回退到 MQTT 3.1.1
+
         buffer.readerIndex(readerIndex);
         return Mqtt3Decoder.decode(buffer);
     }

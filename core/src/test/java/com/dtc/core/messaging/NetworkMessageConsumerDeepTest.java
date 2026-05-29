@@ -28,9 +28,6 @@ public class NetworkMessageConsumerDeepTest {
     private StatisticsCollector mockStatisticsCollector;
 
     @Mock
-    private HttpMessageHandler mockHttpHandler;
-
-    @Mock
     private WebSocketMessageHandler mockWebSocketHandler;
 
     @Mock
@@ -56,7 +53,6 @@ public class NetworkMessageConsumerDeepTest {
         mocks = MockitoAnnotations.openMocks(this);
         consumer = new NetworkMessageConsumer(
                 mockStatisticsCollector,
-                mockHttpHandler,
                 mockWebSocketHandler,
                 mockMqttHandler,
                 mockTcpHandler,
@@ -75,14 +71,14 @@ public class NetworkMessageConsumerDeepTest {
         doAnswer(invocation -> {
             latch.countDown();
             return null;
-        }).when(mockHttpHandler).handleMessage(any());
+        }).when(mockTcpHandler).handleMessage(any());
         
         for (int i = 0; i < threadCount; i++) {
             executor.submit(() -> {
                 for (int j = 0; j < messagesPerThread; j++) {
                     NetworkMessageEvent event = NetworkMessageEvent.builder()
                             .eventId("test-" + j)
-                            .protocolType("HTTP")
+                            .protocolType("TCP")
                             .message("test message")
                             .channelContext(mockContext)
                             .build();
@@ -105,7 +101,7 @@ public class NetworkMessageConsumerDeepTest {
         for (int i = 0; i < messageCount; i++) {
             NetworkMessageEvent event = NetworkMessageEvent.builder()
                     .eventId("test-" + i)
-                    .protocolType("HTTP")
+                    .protocolType("TCP")
                     .message("test message " + i)
                     .channelContext(mockContext)
                     .build();
@@ -118,7 +114,7 @@ public class NetworkMessageConsumerDeepTest {
     @Test
     @DisplayName("测试处理所有支持的协议类型")
     void testAllProtocolTypes() {
-        String[] protocols = {"HTTP", "HTTPS", "WebSocket", "WS", "WSS", "MQTT", "TCP", "UDP", "Custom"};
+        String[] protocols = {"WebSocket", "WS", "WSS", "MQTT", "TCP", "UDP", "Custom"};
         
         for (String protocol : protocols) {
             NetworkMessageEvent event = NetworkMessageEvent.builder()
@@ -151,11 +147,11 @@ public class NetworkMessageConsumerDeepTest {
     @Test
     @DisplayName("测试处理器抛出异常")
     void testHandlerThrowsException() {
-        doThrow(new RuntimeException("Handler error")).when(mockHttpHandler).handleMessage(any());
+        doThrow(new RuntimeException("Handler error")).when(mockTcpHandler).handleMessage(any());
         
         NetworkMessageEvent event = NetworkMessageEvent.builder()
                 .eventId("test-error")
-                .protocolType("HTTP")
+                .protocolType("TCP")
                 .message("test message")
                 .channelContext(mockContext)
                 .build();
@@ -170,7 +166,7 @@ public class NetworkMessageConsumerDeepTest {
     void testEndOfBatch() {
         NetworkMessageEvent event = NetworkMessageEvent.builder()
                 .eventId("test-batch")
-                .protocolType("HTTP")
+                .protocolType("TCP")
                 .message("test message")
                 .channelContext(mockContext)
                 .build();
@@ -181,7 +177,7 @@ public class NetworkMessageConsumerDeepTest {
         // 测试批次结束
         consumer.consume(event, 2L, true);
         
-        verify(mockHttpHandler, times(2)).handleMessage(any());
+        verify(mockTcpHandler, times(2)).handleMessage(any());
     }
 }
 

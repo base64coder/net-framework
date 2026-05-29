@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,7 +16,7 @@ class BootstrapConfigurationLoaderTest {
 
     @Test
     void joinYamlListTreatsNullElementsAsEmpty() {
-        assertEquals("a,,c", BootstrapConfigurationLoader.joinYamlList(List.of("a", null, "c")));
+        assertEquals("a,,c", BootstrapConfigurationLoader.joinYamlList(Arrays.asList("a", null, "c")));
         assertEquals("", BootstrapConfigurationLoader.joinYamlList(List.of()));
     }
 

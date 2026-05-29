@@ -11,23 +11,20 @@ import com.dtc.api.annotations.NotNull;
  */
 public enum ServiceConfig {
 
-    // HTTP 服务配置
-    HTTP("HTTP", "http", 8080, 1, 100, "REST API服务，提供HTTP接口"),
-
     // WebSocket 服务配置
-    WEBSOCKET("WebSocket", "websocket", 8081, 2, 90, "WebSocket实时通信服务"),
+    WEBSOCKET("WebSocket", "websocket", 8082, 1, 90, "WebSocket实时通信服务"),
 
     // MQTT 服务配置
-    MQTT("MQTT", "MQTT", 1883, 3, 80, "MQTT消息队列服务"),
+    MQTT("MQTT", "MQTT", 1883, 2, 80, "MQTT消息队列服务"),
 
     // TCP 服务配置
-    TCP("TCP", "TCP", 9999, 4, 70, "TCP协议服务，支持gRPC"),
+    TCP("TCP", "TCP", 9999, 3, 70, "TCP协议服务，支持gRPC"),
 
     // UDP 服务配置
-    UDP("UDP", "UDP", 9997, 5, 65, "UDP协议服务，用于实时通信、物联网、游戏服务器"),
+    UDP("UDP", "UDP", 9997, 4, 65, "UDP协议服务，用于实时通信、物联网、游戏服务器"),
 
     // Custom 服务配置
-    CUSTOM("CustomProtocol", "CustomProtocol", 9998, 6, 60, "自定义协议服务");
+    CUSTOM("CustomProtocol", "CustomProtocol", 9998, 5, 60, "自定义协议服务");
 
     // 服务标识符
     private final String serviceId;

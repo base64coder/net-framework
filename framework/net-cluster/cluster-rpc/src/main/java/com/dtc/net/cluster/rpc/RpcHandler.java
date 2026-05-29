@@ -1,6 +1,5 @@
 package com.dtc.net.cluster.rpc;
 
-import com.dtc.core.persistence.transaction.distributed.TransactionContext;
 import com.dtc.net.cluster.rpc.proto.RpcRequest;
 import com.dtc.net.cluster.rpc.proto.RpcResponse;
 import com.google.protobuf.ByteString;
@@ -27,16 +26,6 @@ public class RpcHandler {
     public RpcResponse handle(RpcRequest request) {
         RpcResponse.Builder responseBuilder = RpcResponse.newBuilder()
                 .setRequestId(request.getRequestId());
-        
-        // ✅ 接收并设置分布式事务XID
-        String xid = null;
-        if (request.getAttachmentsMap() != null) {
-            xid = request.getAttachmentsMap().get("X-Transaction-XID");
-            if (xid != null && !xid.isEmpty()) {
-                TransactionContext.setXID(xid);
-                log.debug("Received transaction XID: {} from RPC call", xid);
-            }
-        }
         
         try {
             String serviceName = request.getServiceName();
@@ -66,11 +55,6 @@ public class RpcHandler {
             log.error("RPC call failed", e);
             responseBuilder.setStatus(1);
             responseBuilder.setErrorMessage(e.getMessage() != null ? e.getMessage() : e.getClass().getName());
-        } finally {
-            // 清理事务上下文
-            if (xid != null) {
-                TransactionContext.clear();
-            }
         }
         
         return responseBuilder.build();

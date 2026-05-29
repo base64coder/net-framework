@@ -11,16 +11,11 @@
     <artifactId>framework</artifactId>
     <packaging>pom</packaging>
     <name>framework</name>
-    <description>框架层：注解、API、集群、持久化、Web（自研 net-beans/net-context/net-aop 已移除，改用 Guice 见 删除模块.md）</description>
+    <description>框架层：注解、API、集群（Guice 见 删除模块.md）</description>
 
-    <!-- 已移除自研 IoC/AOP：net-beans、net-context、net-aop、net-expression、net-core（迁移 Guice 见 删除模块.md） -->
     <modules>
         <module>net-annotations</module>
         <module>net-api</module>
         <module>net-cluster</module>
-        <module>net-persistent</module>
-        <module>net-netty-servlet</module>
-        <module>net-web</module>
-        <module>net-http-mvc</module>
     </modules>
 </project>

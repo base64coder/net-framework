@@ -3,6 +3,7 @@ package com.dtc.core.bootstrap.ioc;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.dtc.core.bootstrap.launcher.StartupHook;
 import com.dtc.core.messaging.MessageHandlerRegistry;
 import com.dtc.core.messaging.handler.MessageHandlerInitializer;
 import com.dtc.core.network.custom.CustomCodecFactory;
@@ -10,8 +11,6 @@ import com.dtc.core.network.custom.CustomConnectionManager;
 import com.dtc.core.network.custom.CustomMessageHelper;
 import com.dtc.core.network.custom.CustomServer;
 import com.dtc.core.network.custom.DefaultCustomCodec;
-import com.dtc.core.network.http.HttpResponseHandler;
-import com.dtc.core.network.http.HttpServer;
 import com.dtc.core.network.mqtt.MqttConnectionManager;
 import com.dtc.core.network.mqtt.MqttMessageHelper;
 import com.dtc.core.network.mqtt.MqttServer;
@@ -27,12 +26,9 @@ import com.dtc.core.network.websocket.WebSocketConnectionManager;
 import com.dtc.core.network.websocket.WebSocketMessageHelper;
 import com.dtc.core.network.websocket.WebSocketServer;
 import com.dtc.core.statistics.StatisticsCollector;
-import com.dtc.core.web.argument.HandlerMethodArgumentResolverComposite;
-import com.dtc.core.web.argument.PathVariableMethodArgumentResolver;
-import com.dtc.core.web.argument.RequestBodyMethodArgumentResolver;
-import com.dtc.core.web.argument.RequestParamMethodArgumentResolver;
 import com.google.inject.AbstractModule;
 import com.google.inject.Singleton;
+import com.google.inject.multibindings.Multibinder;
 
 public class ExtensionDependencyModule extends AbstractModule {
 
@@ -66,17 +62,11 @@ public class ExtensionDependencyModule extends AbstractModule {
         bind(UdpMessageHelper.class).in(Singleton.class);
         bind(UdpProtocolHandler.class).in(Singleton.class);
 
-        bind(HttpServer.class).in(Singleton.class);
-        bind(HttpResponseHandler.class).in(Singleton.class);
-
-        bind(HandlerMethodArgumentResolverComposite.class).in(Singleton.class);
-        bind(PathVariableMethodArgumentResolver.class).in(Singleton.class);
-        bind(RequestParamMethodArgumentResolver.class).in(Singleton.class);
-        bind(RequestBodyMethodArgumentResolver.class).in(Singleton.class);
-
         bind(MessageHandlerRegistry.class).in(Singleton.class);
-        // 懒加载时没有任何组件依赖 Initializer，@PostConstruct 不会触发；必须急切实例化以完成 scanAndRegister
-        bind(MessageHandlerInitializer.class).asEagerSingleton();
+        bind(MessageHandlerInitializer.class).in(Singleton.class);
+        Multibinder.newSetBinder(binder(), StartupHook.class)
+                .addBinding()
+                .to(MessageHandlerInitializer.class);
 
         log.info("Extension dependencies configured successfully");
     }

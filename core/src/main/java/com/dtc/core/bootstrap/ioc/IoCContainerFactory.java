@@ -33,7 +33,6 @@ public class IoCContainerFactory {
             modules.add(new LifecycleModule());
             modules.add(new ConfigurationModule(configuration));
             modules.add(new ServiceConfigurationModule());
-            modules.add(new PersistenceModule());
             modules.add(new NettyModule());
             modules.add(new NetworkServiceMainModule());
             modules.add(new ExtensionModule());
@@ -85,22 +84,6 @@ public class IoCContainerFactory {
 
         ApplicationContext context = GuiceApplicationContexts.create(modules);
         log.info("Extension System IoC container bootstrapped successfully");
-        return context;
-    }
-
-    @NotNull
-    public static ApplicationContext persistenceInjector(@NotNull ServerConfiguration configuration) {
-        log.info("Bootstrapping Persistence System IoC container (Guice)...");
-
-        List<Module> modules = new ArrayList<>();
-        modules.add(new SystemInformationModule(configuration));
-        modules.add(new ConfigurationModule(configuration));
-        modules.add(new PostConstructModule());
-        modules.add(new LifecycleModule());
-        modules.add(new PersistenceModule());
-
-        ApplicationContext context = GuiceApplicationContexts.create(modules);
-        log.info("Persistence System IoC container bootstrapped successfully");
         return context;
     }
 }

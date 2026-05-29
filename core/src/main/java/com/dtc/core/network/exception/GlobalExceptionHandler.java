@@ -16,8 +16,8 @@ import com.dtc.api.annotations.Nullable;
 import com.dtc.core.network.BusinessCode;
 import com.dtc.core.network.RequestEntity;
 import com.dtc.core.network.ResponseEntity;
-import com.dtc.core.web.i18n.I18nMessageHandler;
-import com.dtc.core.web.response.ApiResponseConverter;
+import com.dtc.core.network.i18n.I18nMessageHandler;
+import com.dtc.core.network.response.ApiResponseConverter;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import jakarta.validation.ConstraintViolation;
@@ -177,7 +177,10 @@ public class GlobalExceptionHandler {
         if (apiResponseConverter != null) {
             processed = apiResponseConverter.convert(responseEntity, parseLocale(request));
         } else if (i18nHandler != null) {
-            processed = i18nHandler.processResponseEntity(processed, parseLocale(request));
+            ResponseEntity<?> i18nProcessed = i18nHandler.processResponseEntity(processed, parseLocale(request));
+            if (i18nProcessed != null) {
+                processed = i18nProcessed;
+            }
         }
 
         @SuppressWarnings("unchecked")

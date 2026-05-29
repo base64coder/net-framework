@@ -43,15 +43,6 @@ public class IoCContainerFactoryTest {
     }
 
     @Test
-    @DisplayName("测试创建持久化系统容器")
-    void testPersistenceInjector() {
-        ApplicationContext context = IoCContainerFactory.persistenceInjector(configuration);
-
-        assertNotNull(context, "持久化系统容器应该成功创建");
-        assertTrue(context instanceof GuiceApplicationContext);
-    }
-
-    @Test
     @DisplayName("测试主容器包含所有核心模块")
     void testBootstrapInjectorContainsAllModules() {
         ApplicationContext context = IoCContainerFactory.bootstrapInjector(configuration);
@@ -62,13 +53,6 @@ public class IoCContainerFactoryTest {
     @DisplayName("测试扩展系统容器包含扩展模块")
     void testExtensionInjectorContainsExtensionModules() {
         ApplicationContext context = IoCContainerFactory.extensionInjector(configuration);
-        assertNotNull(context);
-    }
-
-    @Test
-    @DisplayName("测试持久化系统容器包含持久化模块")
-    void testPersistenceInjectorContainsPersistenceModules() {
-        ApplicationContext context = IoCContainerFactory.persistenceInjector(configuration);
         assertNotNull(context);
     }
 

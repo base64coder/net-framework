@@ -6,7 +6,6 @@ import com.dtc.core.network.RequestEntity;
 import com.dtc.core.network.ResponseEntity;
 import com.dtc.core.network.exception.ApiException;
 import com.dtc.core.network.exception.GlobalExceptionHandler;
-
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 

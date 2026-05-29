@@ -84,7 +84,6 @@ public class ExtensionLoader {
                 return null;
             }
 
-            // 验证扩展文件夹名称和ID是否匹配
             String folderName = extensionFolder.getFileName().toString();
             if (!folderName.equals(metadata.getId())) {
                 log.warn("Extension folder name '{}' does not match extension ID '{}'", folderName, metadata.getId());

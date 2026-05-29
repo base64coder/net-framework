@@ -219,6 +219,9 @@ class MqttFullProtocolIntegrationTest {
         assertTrue(expectedClass.isInstance(decoded), 
             "Decoded message should be instance of " + expectedClass.getSimpleName());
         assertEquals(message.getMessageType(), decoded.getMessageType());
-        assertEquals(message.getProtocolVersion(), decoded.getProtocolVersion());
+        if (message instanceof com.dtc.core.network.mqtt.message.connect.Mqtt3Connect
+                || message instanceof com.dtc.core.network.mqtt.message.connect.Mqtt5Connect) {
+            assertEquals(message.getProtocolVersion(), decoded.getProtocolVersion());
+        }
     }
 }

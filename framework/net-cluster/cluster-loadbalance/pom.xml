@@ -16,11 +16,12 @@
         <dependency>
             <groupId>com.dtc</groupId>
             <artifactId>cluster-common</artifactId>
+            <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>com.dtc</groupId>
             <artifactId>core</artifactId>
-            <scope>compile</scope>
+            <version>${project.version}</version>
         </dependency>
     </dependencies>
 </project>
