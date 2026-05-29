@@ -206,13 +206,6 @@
                 <version>${guice.version}</version>
             </dependency>
 
-            <!-- AOP Alliance -->
-            <dependency>
-                <groupId>org.aopalliance</groupId>
-                <artifactId>aopalliance</artifactId>
-                <version>1.0</version>
-            </dependency>
-
             <!-- Testing -->
             <dependency>
                 <groupId>org.junit.jupiter</groupId>

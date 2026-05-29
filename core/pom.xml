@@ -31,9 +31,6 @@
         <!-- Servlet API 仍用于部分配置/适配类型；HTTP 垂直栈模块已移除（game-gateway） -->
 
         <!-- net-beans / net-context / net-aop 已移除，迁移 Guice -->
-        <!-- AOP Alliance API - 使用反射加载，避免直接依赖 -->
-        <!-- 如果需要，可以手动安装到本地仓库：mvn install:install-file -Dfile=aopalliance-1.0.jar -DgroupId=org.aopalliance -DartifactId=aopalliance -Dversion=1.0 -Dpackaging=jar -->
-
         <!-- Jakarta EE 依赖 -->
         <dependency>
             <groupId>jakarta.inject</groupId>

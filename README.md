@@ -15,7 +15,7 @@
 - **🏗️ Guice 与模块化边界**
             
   - **依赖注入** - 使用 **Google Guice** 组装 `core` 与各框架模块；支持 `jakarta.inject`、SPI（`ModuleProvider` / `com.google.inject.Module`）扩展。
-  - **横切能力** - 校验、响应包装等以 **Guice `bindInterceptor` + AOP Alliance `MethodInterceptor`** 为主（见 `ValidationModule` 等）。
+  - **显式处理链** - 响应包装与异常转换在协议 Handler 内直接调用 `ResponseEnvelopeSupport` / `NetworkMessageExceptionSupport`，**不使用 Guice AOP 拦截**。
   - **协议无关实体** - `RequestEntity` / `ResponseEntity`、`GlobalExceptionHandler`、JSON 信封供 TCP/WebSocket 等共用。
 
 - **🌐 全栈协议支持**
@@ -73,7 +73,7 @@ graph TD
 3.  **Worker Threads**: 消费者从队列获取消息，路由到具体的 `@MessageHandler` 执行业务逻辑。
 4.  **统一实体类**: 所有协议使用 RequestEntity 和 ResponseEntity，协议无关。
 5.  **统一异常处理**: GlobalExceptionHandler 统一处理所有异常，返回 ResponseEntity。
-6.  **统一响应包装**: ResponseWrapperAdvice 自动包装返回值为 ResponseEntity。
+6.  **统一响应包装**: `ResponseEnvelopeSupport` 在协议 Handler 内显式收尾返回值。
 
 ## 🚀 快速开始
 
@@ -149,8 +149,7 @@ public class CustomRequestExtension implements ProtocolRequestExtension {
 // 2. 编写处理器（支持返回 ResponseEntity）
 @MessageHandler("custom")
 public ResponseEntity<Data> handleCustom(RequestEntity<Data> request) {
-    // 处理请求，返回 ResponseEntity
-    // ResponseWrapperAdvice 会自动处理国际化
+    // 处理请求，返回 ResponseEntity（i18n 由 ResponseEnvelopeSupport 处理）
     return ResponseEntity.ok(processData(request.getBody()));
 }
 
@@ -189,7 +188,7 @@ public class CustomExceptionHandler {
 1. **异步消息队列** - 所有协议通过 Disruptor 队列进行异步处理
 2. **统一实体类** - RequestEntity 和 ResponseEntity 支持所有协议
 3. **统一异常处理** - GlobalExceptionHandler 统一处理所有异常
-4. **统一响应包装** - ResponseWrapperAdvice 自动包装为 ResponseEntity
+4. **统一响应包装** - `ResponseEnvelopeSupport` 在协议 Handler 内显式包装为 ResponseEntity
 5. **协议扩展机制** - ProtocolExtensionRegistry 支持协议特定扩展
 
 ### 处理流程
@@ -199,7 +198,7 @@ public class CustomExceptionHandler {
     ↓                                                              ↓
 统一异常处理 ← 异常发生                                   正常返回
     ↓                                                              ↓
-统一响应包装 ← ResponseWrapperAdvice ← 返回值
+统一响应包装 ← ResponseEnvelopeSupport ← 返回值
     ↓
 协议扩展层转换 → 发送响应
 ```
@@ -221,7 +220,7 @@ public class CustomExceptionHandler {
 | **IoC / 组装**         | ✅ 已迁移   | **Google Guice**（`core/bootstrap/ioc`）；已移除自研 **`net-beans` / `net-context` / `net-aop`** 等（见 **`删除模块.md`**）。        |
 | **异常处理**           | ✅ 已实现   | ✅ 已实现 `@ControllerAdvice` 和 `@ExceptionHandler`，协议无关的统一异常处理。                                                   |
 | **数据验证**           | ✅ 已实现   | ✅ Bean Validation 已完整集成，支持 `@Valid` 和所有验证注解。                                                                    |
-| **AOP 支持**           | ⚠️ 演进中  | 事务/校验/包装等多以 **AOP Alliance `MethodInterceptor` + Guice** 实现；**AspectJ 风格注解栈**与仓库实际能力请以代码与测试为准。 |
+| **AOP 支持**           | ❌ 已移除   | Guice `bindInterceptor` / AOP Alliance 切面已删除；网关采用显式调用链 |
 | **关系映射**           | ❌ 已移除   | 自研 `@OneToOne` / `@ManyToMany` 等 ORM 注解已删除 |
 | **统一实体**           | ✅ 已实现   | ✅ RequestEntity 和 ResponseEntity 已实现，协议无关，支持所有协议扩展。                                                          |
 | **国际化**             | ⚠️ 部分实现 | 已有 `MessageSource` 接口和实现，但需要完善 Web 层集成。                                                                         |
@@ -231,6 +230,7 @@ public class CustomExceptionHandler {
 - ✅ **UDP 支持** - 完整实现 UDP 协议扩展
 - ✅ **Guice 迁移** - 自研 IoC/AOP 模块已移除，启动路径统一为 **Guice** + **`GuiceApplicationContext` 门面**（见 **`删除模块.md`**）
 - ✅ **game-gateway** - 移除 HTTP/Servlet 垂直栈，默认长连接网关（见 [项目改造计划.md](项目改造计划.md) §2.5）
+- ✅ **移除 Guice AOP** - 删除 `ValidationModule`、`ResponseWrapperAdvice` 等 aopalliance 切面；热路径零代理开销
 
 ### 已知限制
 
@@ -248,7 +248,7 @@ public class CustomExceptionHandler {
 | -------------- | ------ | --------------------------------------------------------------------------------------------------------- |
 | **网关 / Handler** | —      | ✅ TCP 帧与 `@TcpHandler`；G1 opcode 路由待做（见 **项目改造计划**） |
 | **IoC / 组装** | —      | ✅ **Guice** 为主；**`ApplicationContext`** 为薄门面（`GuiceApplicationContext`）；扩展与扫描逐步 **`Injector`** 化（见 **`plan.md`**） |
-| **AOP 支持**   | —      | ⚠️ **Guice 拦截器 + AOP Alliance** 与校验/事务等已接；**AspectJ 全注解栈**以仓库实际代码为准                                                |
+| **AOP 支持**   | —      | ❌ 已移除；响应/异常在 Handler 内显式调用 `ResponseEnvelopeSupport` 等 |
 | **持久化**     | —      | ❌ 已移除；业务库由独立服务承担 |
 | **关系映射**   | —      | ❌ 已随自研 ORM 一并移除 |
 | **异常处理**   | 95%    | ✅ 全局异常处理已实现（@ControllerAdvice、@ExceptionHandler），协议无关的统一异常处理器已实现             |
@@ -264,7 +264,7 @@ public class CustomExceptionHandler {
 | 功能模块       | Spring Framework | Network Service Template | 差距     |
 | -------------- | ---------------- | ------------------------ | -------- |
 | **IoC 容器**   | ⭐⭐⭐⭐⭐       | ⭐⭐⭐⭐（Guice）        | 小       |
-| **AOP**        | ⭐⭐⭐⭐⭐       | ⭐⭐⭐（Guice 拦截器）   | 中       |
+| **AOP**        | ⭐⭐⭐⭐⭐       | —（已移除）              | —        |
 | **Web MVC**    | ⭐⭐⭐⭐⭐       | ⭐⭐⭐⭐                 | 中等     |
 | **数据验证**   | ⭐⭐⭐⭐⭐       | ⭐⭐⭐⭐⭐               | **无**   |
 | **异常处理**   | ⭐⭐⭐⭐⭐       | ⭐⭐⭐⭐⭐               | **无**   |
@@ -274,15 +274,14 @@ public class CustomExceptionHandler {
 
 ### 已实现的核心特性
 
-1. ⚠️ **AOP** - 以 **Guice + AOP Alliance** 为事实路径；AspectJ 风格注解能力请对照源码与测试
-2. ✅ **统一实体类** - 协议无关的 RequestEntity 和 ResponseEntity，支持所有协议扩展
-4. ✅ **统一异常处理** - 协议无关的 GlobalExceptionHandler，支持 @ControllerAdvice 和 @ExceptionHandler
-5. ✅ **统一响应包装** - ResponseWrapperAdvice 自动包装为 ResponseEntity
-6. ✅ **协议 Handler** - `@TcpHandler` 等注解驱动路由
-7. ✅ **数据验证集成** - Bean Validation 完整集成，支持 @Valid 和所有验证注解
-8. ✅ **Guice 组装** - **`core/bootstrap/ioc`** 模块化 + **`ModuleProvider`** SPI；门面 **`ApplicationContext`**
-9. ✅ **多协议支持** - WebSocket、TCP、UDP、MQTT、Custom
-10. ✅ **高性能架构** - 基于 Disruptor 和 Netty 的高性能设计
+1. ✅ **统一实体类** - 协议无关的 RequestEntity 和 ResponseEntity，支持所有协议扩展
+2. ✅ **统一异常处理** - 协议无关的 GlobalExceptionHandler，支持 @ControllerAdvice 和 @ExceptionHandler
+3. ✅ **统一响应包装** - `ResponseEnvelopeSupport` 在协议 Handler 内显式包装为 ResponseEntity
+4. ✅ **协议 Handler** - `@TcpHandler` 等注解驱动路由
+5. ✅ **数据验证** - `GlobalExceptionHandler` 映射 `ConstraintViolationException`；业务 Handler 可手动校验
+6. ✅ **Guice 组装** - **`core/bootstrap/ioc`** 模块化 + **`ModuleProvider`** SPI；门面 **`ApplicationContext`**
+7. ✅ **多协议支持** - WebSocket、TCP、UDP、MQTT、Custom
+8. ✅ **高性能架构** - 基于 Disruptor 和 Netty 的高性能设计
 
 ### 待完善的功能
 
@@ -327,8 +326,8 @@ NetworkMessageConsumer (队列消费者)
   ├─ 可能返回普通对象（自动包装为 ResponseEntity）
   └─ 可能抛出异常（统一异常处理）
   ↓
-统一响应包装 (ResponseWrapperAdvice)
-  ├─ 自动包装为 ResponseEntity
+统一响应包装 (ResponseEnvelopeSupport)
+  ├─ 在 TcpMessageHandler 等协议 Handler 内显式调用 finalize
   └─ 处理国际化
   ↓
 统一异常处理 (GlobalExceptionHandler)
@@ -359,9 +358,9 @@ NetworkMessageConsumer (队列消费者)
 
 3. **统一响应包装**：
 
-   - `ResponseWrapperAdvice` - 自动包装返回值为 `ResponseEntity`
+   - `ResponseEnvelopeSupport` - 在协议 Handler 内显式包装返回值为 `ResponseEntity`
    - 支持国际化处理
-   - 协议无关，支持所有协议
+   - 协议无关，TCP/WebSocket 等均已落地
 
 4. **协议扩展机制**：
    - `ProtocolRequestExtension` - 协议请求扩展接口

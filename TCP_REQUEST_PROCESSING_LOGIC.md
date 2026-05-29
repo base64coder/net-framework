@@ -444,8 +444,8 @@ public class TcpController {
 
 ### 说明
 
-- **ResponseWrapperAdvice** 仍主要用于 HTTP Controller AOP；TCP 注解处理器在 `TcpMessageHandler` 内显式收尾，不依赖 Guice AOP 拦截。
-- **ProtocolExtensionRegistry** 双向转换仍为 HTTP 等协议的主要扩展点，TCP 当前以 `RequestEntity` 轻量构建为主。
+- 响应包装与异常转换在 **`TcpMessageHandler`** 内通过 **`ResponseEnvelopeSupport`** / **`NetworkMessageExceptionSupport`** 显式完成，**无 Guice AOP 拦截**。
+- **ProtocolExtensionRegistry** 双向转换仍为可选协议扩展点；TCP 当前以 `RequestEntity` 轻量构建为主。
 
 ## 总结
 

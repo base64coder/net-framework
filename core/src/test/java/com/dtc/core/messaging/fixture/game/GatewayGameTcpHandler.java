@@ -1,8 +1,10 @@
-package com.dtc.core.messaging.fixture;
+package com.dtc.core.messaging.fixture.game;
 
 import com.dtc.annotations.web.MessageHandler;
 import com.dtc.annotations.web.TcpHandler;
+import com.dtc.core.network.BusinessCode;
 import com.dtc.core.network.ResponseEntity;
+import com.dtc.core.network.exception.ApiException;
 
 import io.netty.channel.ChannelHandlerContext;
 
@@ -32,7 +34,7 @@ public class GatewayGameTcpHandler {
     public ResponseEntity<String> auth(ChannelHandlerContext ctx, String data) {
         String token = data.substring("auth:".length());
         if (token.isBlank()) {
-            throw new com.dtc.core.network.exception.ApiException(401, "INVALID_TOKEN");
+            throw new ApiException(BusinessCode.UNAUTHORIZED, "INVALID_TOKEN");
         }
         return ResponseEntity.ok("{\"userId\":\"u-100\",\"token\":\"" + token + "\"}");
     }

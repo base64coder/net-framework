@@ -16,12 +16,16 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
 
 /**
  * TCP 集成/性能测试共用装配与帧读写工具。
  */
 public final class TcpTestSupport {
+
+    private static final class TestChannelHandler extends ChannelInboundHandlerAdapter {
+    }
 
     private TcpTestSupport() {
     }
@@ -38,14 +42,31 @@ public final class TcpTestSupport {
     }
 
     public static EmbeddedChannel newChannel() {
-        return new EmbeddedChannel();
+        return new EmbeddedChannel(new TestChannelHandler());
+    }
+
+    private static ChannelHandlerContext channelContext(EmbeddedChannel channel) {
+        ChannelHandlerContext ctx = channel.pipeline().context(TestChannelHandler.class);
+        if (ctx == null) {
+            throw new IllegalStateException("EmbeddedChannel missing TestChannelHandler");
+        }
+        return ctx;
+    }
+
+    public static void dispatch(TcpMessageHandler handler, EmbeddedChannel channel, NetworkMessageEvent event) {
+        handler.handleMessage(event);
+        channel.runPendingTasks();
+    }
+
+    public static void dispatch(TcpMessageHandler handler, EmbeddedChannel channel, String command) {
+        dispatch(handler, channel, dataEvent(channel, command));
     }
 
     public static NetworkMessageEvent dataEvent(EmbeddedChannel channel, String command) {
         ByteBuf payload = Unpooled.buffer(1 + command.length());
         payload.writeByte(TcpFraming.TYPE_DATA);
         payload.writeBytes(command.getBytes(StandardCharsets.UTF_8));
-        ChannelHandlerContext ctx = channel.pipeline().lastContext();
+        ChannelHandlerContext ctx = channelContext(channel);
         return NetworkMessageEvent.builder()
                 .eventId("test-" + System.nanoTime())
                 .protocolType("TCP")
@@ -63,7 +84,7 @@ public final class TcpTestSupport {
                 .eventId("hb-" + System.nanoTime())
                 .protocolType("TCP")
                 .message(payload)
-                .channelContext(channel.pipeline().lastContext())
+                .channelContext(channelContext(channel))
                 .build();
     }
 

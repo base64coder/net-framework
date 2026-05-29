@@ -35,7 +35,6 @@ public class WebModule extends AbstractModule {
         bind(com.dtc.core.network.exception.GlobalExceptionHandler.class).in(Singleton.class);
         bind(com.dtc.core.network.response.ResponseEnvelopeSupport.class).in(Singleton.class);
         bind(com.dtc.core.network.exception.NetworkMessageExceptionSupport.class).in(Singleton.class);
-        bind(com.dtc.core.network.advice.ResponseWrapperAdvice.class).in(Singleton.class);
 
         log.info("Web module configured successfully");
     }
