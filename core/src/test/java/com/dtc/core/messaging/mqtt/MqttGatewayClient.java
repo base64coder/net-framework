@@ -17,6 +17,10 @@ import com.dtc.core.network.mqtt.message.MqttProtocolVersion;
 import com.dtc.core.network.mqtt.message.MqttQoS;
 import com.dtc.core.network.mqtt.message.connect.Mqtt3Connect;
 import com.dtc.core.network.mqtt.message.ping.Mqtt3PingReq;
+import com.dtc.core.network.mqtt.message.publish.Mqtt3PubAck;
+import com.dtc.core.network.mqtt.message.publish.Mqtt3PubComp;
+import com.dtc.core.network.mqtt.message.publish.Mqtt3PubRec;
+import com.dtc.core.network.mqtt.message.publish.Mqtt3PubRel;
 import com.dtc.core.network.mqtt.message.publish.Mqtt3Publish;
 import com.dtc.core.network.mqtt.message.subscribe.Mqtt3Subscribe;
 import com.dtc.core.network.mqtt.message.suback.Mqtt3SubAck;
@@ -24,7 +28,7 @@ import com.dtc.core.network.mqtt.message.suback.Mqtt3SubAck;
 import io.netty.buffer.Unpooled;
 
 /**
- * MQTT 3.1.1 联机客户端（CONNECT / PING / PUBLISH）。
+ * MQTT 3.1.1 联机客户端（CONNECT / PING / PUBLISH / QoS1/2 / Retain）。
  */
 public final class MqttGatewayClient implements AutoCloseable {
 
@@ -74,16 +78,20 @@ public final class MqttGatewayClient implements AutoCloseable {
     }
 
     public void subscribe(String topic, int packetId) throws IOException {
+        subscribe(topic, MqttQoS.AT_MOST_ONCE, packetId);
+    }
+
+    public void subscribe(String topic, MqttQoS qos, int packetId) throws IOException {
         Mqtt3Subscribe subscribe = new Mqtt3Subscribe(packetId, List.of(
-                new Mqtt3Subscribe.SubscriptionRequest(topic, MqttQoS.AT_MOST_ONCE)));
+                new Mqtt3Subscribe.SubscriptionRequest(topic, qos)));
         writeFrame(subscribe.encode());
         MqttMessage ack = readMessage();
         if (ack == null || ack.getMessageType() != MqttMessageType.SUBACK) {
             throw new IOException("expected SUBACK, got " + ack);
         }
         if (ack instanceof Mqtt3SubAck subAck) {
-            for (MqttQoS qos : subAck.getGrantedQosLevels()) {
-                if (qos == MqttQoS.FAILURE) {
+            for (MqttQoS granted : subAck.getGrantedQosLevels()) {
+                if (granted == MqttQoS.FAILURE) {
                     throw new IOException("subscribe failed for " + topic);
                 }
             }
@@ -107,22 +115,80 @@ public final class MqttGatewayClient implements AutoCloseable {
     }
 
     public void publish(String topic, String payload) throws IOException {
+        publish(topic, payload, MqttQoS.AT_MOST_ONCE, false, 0);
+    }
+
+    public void publish(String topic, String payload, MqttQoS qos, boolean retain, int packetId) throws IOException {
         Mqtt3Publish publish = new Mqtt3Publish(
                 topic,
                 payload.getBytes(StandardCharsets.UTF_8),
-                MqttQoS.AT_MOST_ONCE,
+                qos,
+                retain,
                 false,
-                false,
-                0);
+                qos == MqttQoS.AT_MOST_ONCE ? 0 : packetId);
         writeFrame(publish.encode());
     }
 
-    private void writeFrame(byte[] frame) throws IOException {
-        out.write(frame);
-        out.flush();
+    public void publishRetain(String topic, String payload) throws IOException {
+        publish(topic, payload, MqttQoS.AT_MOST_ONCE, true, 0);
     }
 
-    private MqttMessage readMessage() throws IOException {
+    public void expectPubAck(int packetId) throws IOException {
+        MqttMessage msg = readMessage();
+        if (!(msg instanceof Mqtt3PubAck pubAck)) {
+            throw new IOException("expected PUBACK, got " + msg);
+        }
+        if (pubAck.getPacketIdentifier() != packetId) {
+            throw new IOException("expected PUBACK packetId=" + packetId + ", got " + pubAck.getPacketIdentifier());
+        }
+    }
+
+    public void completePublisherQoS2(int packetId) throws IOException {
+        MqttMessage msg = readMessage();
+        if (!(msg instanceof Mqtt3PubRec pubRec)) {
+            throw new IOException("expected PUBREC, got " + msg);
+        }
+        if (pubRec.getPacketIdentifier() != packetId) {
+            throw new IOException("expected PUBREC packetId=" + packetId + ", got " + pubRec.getPacketIdentifier());
+        }
+        writeFrame(new Mqtt3PubRel(packetId).encode());
+        msg = readMessage();
+        if (!(msg instanceof Mqtt3PubComp pubComp)) {
+            throw new IOException("expected PUBCOMP, got " + msg);
+        }
+        if (pubComp.getPacketIdentifier() != packetId) {
+            throw new IOException("expected PUBCOMP packetId=" + packetId + ", got " + pubComp.getPacketIdentifier());
+        }
+    }
+
+    public Mqtt3Publish readPublishQoS1() throws IOException {
+        Mqtt3Publish publish = readPublish();
+        if (publish.getQos() != MqttQoS.AT_LEAST_ONCE) {
+            throw new IOException("expected QoS1 PUBLISH, got " + publish.getQos());
+        }
+        writeFrame(new Mqtt3PubAck(publish.getPacketIdentifier()).encode());
+        return publish;
+    }
+
+    public Mqtt3Publish readPublishQoS2() throws IOException {
+        Mqtt3Publish publish = readPublish();
+        if (publish.getQos() != MqttQoS.EXACTLY_ONCE) {
+            throw new IOException("expected QoS2 PUBLISH, got " + publish.getQos());
+        }
+        int packetId = publish.getPacketIdentifier();
+        writeFrame(new Mqtt3PubRec(packetId).encode());
+        MqttMessage msg = readMessage();
+        if (!(msg instanceof Mqtt3PubRel pubRel)) {
+            throw new IOException("expected PUBREL, got " + msg);
+        }
+        if (pubRel.getPacketIdentifier() != packetId) {
+            throw new IOException("expected PUBREL packetId=" + packetId + ", got " + pubRel.getPacketIdentifier());
+        }
+        writeFrame(new Mqtt3PubComp(packetId).encode());
+        return publish;
+    }
+
+    public MqttMessage readMessage() throws IOException {
         byte[] header = readFully(in, 1);
         if (header == null) {
             return null;
@@ -150,6 +216,11 @@ public final class MqttGatewayClient implements AutoCloseable {
         }
         frame.write(remaining);
         return Mqtt3Decoder.decode(Unpooled.wrappedBuffer(frame.toByteArray()));
+    }
+
+    private void writeFrame(byte[] frame) throws IOException {
+        out.write(frame);
+        out.flush();
     }
 
     private static byte[] readFully(InputStream in, int length) throws IOException {

@@ -32,6 +32,9 @@ import com.dtc.core.network.mqtt.message.auth.Mqtt5Auth;
 import com.dtc.core.network.mqtt.message.mqtt5.Mqtt5ReasonCode;
 import com.dtc.core.network.mqtt.message.mqtt5.Mqtt5Properties;
 import com.dtc.core.network.mqtt.auth.MqttAuthorizer;
+import com.dtc.core.network.mqtt.inflight.MqttInflightTracker;
+import com.dtc.core.network.mqtt.retain.MqttRetainStore;
+import com.dtc.core.network.mqtt.retain.MqttRetainedMessage;
 import com.dtc.core.network.mqtt.subscription.MqttSubscriptionManager;
 import com.dtc.core.network.mqtt.subscription.TopicMatcher;
 import com.dtc.core.network.mqtt.session.MqttSession;
@@ -68,8 +71,9 @@ public class MqttMessageProcessor {
     private final MqttSubscriptionManager subscriptionManager;
     private final MqttConnectHandler connectHandler;
     private final MqttAuthorizer authorizer;
+    private final MqttInflightTracker inflightTracker;
+    private final MqttRetainStore retainStore;
     
-    // 包标识符生成器（简化实现，实际应该使用更复杂的机制）
     private final AtomicInteger packetIdGenerator = new AtomicInteger(1);
     
     @Inject
@@ -77,12 +81,16 @@ public class MqttMessageProcessor {
                                 @NotNull MqttSessionManager sessionManager,
                                 @NotNull MqttSubscriptionManager subscriptionManager,
                                 @NotNull MqttConnectHandler connectHandler,
-                                @NotNull MqttAuthorizer authorizer) {
+                                @NotNull MqttAuthorizer authorizer,
+                                @NotNull MqttInflightTracker inflightTracker,
+                                @NotNull MqttRetainStore retainStore) {
         this.connectionManager = connectionManager;
         this.sessionManager = sessionManager;
         this.subscriptionManager = subscriptionManager;
         this.connectHandler = connectHandler;
         this.authorizer = authorizer;
+        this.inflightTracker = inflightTracker;
+        this.retainStore = retainStore;
     }
     
     /**
@@ -220,54 +228,82 @@ public class MqttMessageProcessor {
             return null;
         }
 
-        if (qos != MqttQoS.AT_MOST_ONCE) {
-            log.debug("P1 broker routes QoS0 only; deferring QoS{} for {}", qos.getValue(), topic);
+        log.debug("Processing PUBLISH: topic={}, qos={}, packetId={}",
+                topic, qos, publish.getPacketIdentifier());
+
+        retainStore.store(publish);
+        routePublishToSubscribers(publish, publisherId);
+
+        if (qos == MqttQoS.AT_MOST_ONCE) {
+            return null;
         }
-        
-        log.debug("Processing PUBLISH: topic={}, qos={}, packetId={}", 
-            topic, qos, publish.getPacketIdentifier());
-        
-        // 查找订阅者
-        var subscriptions = subscriptionManager.findSubscriptions(topic);
-        
-        // 路由消息到订阅者（P1：QoS0 即时转发）
+        if (qos == MqttQoS.AT_LEAST_ONCE) {
+            return new Mqtt3PubAck(publish.getPacketIdentifier());
+        }
+        if (qos == MqttQoS.EXACTLY_ONCE) {
+            return new Mqtt3PubRec(publish.getPacketIdentifier());
+        }
+        return null;
+    }
+
+    private void routePublishToSubscribers(@NotNull Mqtt3Publish publish, @Nullable String publisherId) {
+        var subscriptions = subscriptionManager.findSubscriptions(publish.getTopic());
         for (var subscription : subscriptions) {
             String clientId = subscription.getClientId();
             if (publisherId != null && publisherId.equals(clientId)) {
                 continue;
             }
             ChannelHandlerContext clientCtx = connectionManager.getConnection(clientId);
-            
-            if (clientCtx != null && clientCtx.channel().isActive()) {
-                MqttQoS grantedQos = MqttQoS.min(subscription.getRequestedQos(), qos);
-                if (grantedQos != MqttQoS.AT_MOST_ONCE) {
-                    continue;
-                }
-
-                Mqtt3Publish routedPublish = new Mqtt3Publish(
-                    topic,
-                    publish.getPayload(),
-                    MqttQoS.AT_MOST_ONCE,
-                    publish.isRetain(),
-                    false,
-                    0
-                );
-                
-                clientCtx.writeAndFlush(Unpooled.wrappedBuffer(routedPublish.encode()));
+            if (clientCtx == null || !clientCtx.channel().isActive()) {
+                continue;
             }
+            MqttQoS grantedQos = MqttQoS.min(subscription.getRequestedQos(), publish.getQos());
+            deliverToSubscriber(
+                    clientId,
+                    clientCtx,
+                    publish.getTopic(),
+                    publish.getPayload(),
+                    grantedQos,
+                    publish.isRetain());
         }
-        
-        // P1 仅 QoS0；更高 QoS 留待 P2
-        if (qos == MqttQoS.AT_MOST_ONCE) {
-            return null;
+    }
+
+    private void deliverToSubscriber(
+            @NotNull String clientId,
+            @NotNull ChannelHandlerContext clientCtx,
+            @NotNull String topic,
+            @NotNull byte[] payload,
+            @NotNull MqttQoS grantedQos,
+            boolean retain) {
+        if (grantedQos == MqttQoS.AT_MOST_ONCE) {
+            Mqtt3Publish routed = new Mqtt3Publish(topic, payload, MqttQoS.AT_MOST_ONCE, retain, false, 0);
+            clientCtx.writeAndFlush(Unpooled.wrappedBuffer(routed.encode()));
+            return;
         }
-        if (qos == MqttQoS.AT_LEAST_ONCE) {
-            return new Mqtt3PubAck(publish.getPacketIdentifier());
-        } else if (qos == MqttQoS.EXACTLY_ONCE) {
-            return new Mqtt3PubRec(publish.getPacketIdentifier());
+        int outboundPacketId = generatePacketId();
+        if (grantedQos == MqttQoS.AT_LEAST_ONCE) {
+            inflightTracker.trackOutboundQoS1(clientId, outboundPacketId);
+            Mqtt3Publish routed = new Mqtt3Publish(
+                    topic, payload, MqttQoS.AT_LEAST_ONCE, retain, false, outboundPacketId);
+            clientCtx.writeAndFlush(Unpooled.wrappedBuffer(routed.encode()));
+            return;
         }
-        
-        return null;
+        inflightTracker.trackOutboundQoS2(clientId, outboundPacketId);
+        Mqtt3Publish routed = new Mqtt3Publish(
+                topic, payload, MqttQoS.EXACTLY_ONCE, retain, false, outboundPacketId);
+        clientCtx.writeAndFlush(Unpooled.wrappedBuffer(routed.encode()));
+    }
+
+    private void deliverRetainedForFilter(
+            @NotNull String clientId, @NotNull String topicFilter, @NotNull MqttQoS requestedQos) {
+        ChannelHandlerContext clientCtx = connectionManager.getConnection(clientId);
+        if (clientCtx == null || !clientCtx.channel().isActive()) {
+            return;
+        }
+        for (MqttRetainedMessage retained : retainStore.findMatching(topicFilter)) {
+            MqttQoS grantedQos = MqttQoS.min(requestedQos, retained.qos());
+            deliverToSubscriber(clientId, clientCtx, retained.topic(), retained.payload(), grantedQos, true);
+        }
     }
     
     /**
@@ -325,8 +361,11 @@ public class MqttMessageProcessor {
      * 处理 PUBACK 消息 (MQTT 3.1/3.1.1)
      */
     private void handlePubAck(@NotNull ChannelHandlerContext ctx, @NotNull Mqtt3PubAck pubAck) {
-        log.debug("Received PUBACK: packetId={}", pubAck.getPacketIdentifier());
-        // TODO: 从会话中移除未确认的 QoS 1 消息
+        String clientId = getClientId(ctx);
+        if (clientId != null) {
+            inflightTracker.completePubAck(clientId, pubAck.getPacketIdentifier());
+        }
+        log.debug("Received PUBACK: client={}, packetId={}", clientId, pubAck.getPacketIdentifier());
     }
     
     /**
@@ -343,7 +382,11 @@ public class MqttMessageProcessor {
      */
     @NotNull
     private Mqtt3PubRel handlePubRec(@NotNull ChannelHandlerContext ctx, @NotNull Mqtt3PubRec pubRec) {
-        log.debug("Received PUBREC: packetId={}", pubRec.getPacketIdentifier());
+        String clientId = getClientId(ctx);
+        if (clientId != null) {
+            inflightTracker.advanceToPubComp(clientId, pubRec.getPacketIdentifier());
+        }
+        log.debug("Received PUBREC: client={}, packetId={}", clientId, pubRec.getPacketIdentifier());
         return new Mqtt3PubRel(pubRec.getPacketIdentifier());
     }
     
@@ -388,8 +431,11 @@ public class MqttMessageProcessor {
      * 处理 PUBCOMP 消息 (MQTT 3.1/3.1.1)
      */
     private void handlePubComp(@NotNull ChannelHandlerContext ctx, @NotNull Mqtt3PubComp pubComp) {
-        log.debug("Received PUBCOMP: packetId={}", pubComp.getPacketIdentifier());
-        // TODO: 从会话中移除未确认的 QoS 2 消息
+        String clientId = getClientId(ctx);
+        if (clientId != null) {
+            inflightTracker.completePubComp(clientId, pubComp.getPacketIdentifier());
+        }
+        log.debug("Received PUBCOMP: client={}, packetId={}", clientId, pubComp.getPacketIdentifier());
     }
     
     /**
@@ -427,6 +473,26 @@ public class MqttMessageProcessor {
         }
         
         return new Mqtt3SubAck(subscribe.getPacketIdentifier(), grantedQosLevels);
+    }
+
+    /**
+     * SUBACK 发出后投递匹配的 Retain 消息（MQTT 常见顺序）。
+     */
+    public void deliverRetainedAfterSubAck(
+            @NotNull ChannelHandlerContext ctx,
+            @NotNull Mqtt3Subscribe subscribe,
+            @NotNull List<MqttQoS> grantedQosLevels) {
+        String clientId = getClientId(ctx);
+        if (clientId == null) {
+            return;
+        }
+        var requests = subscribe.getSubscriptions();
+        for (int i = 0; i < requests.size() && i < grantedQosLevels.size(); i++) {
+            MqttQoS granted = grantedQosLevels.get(i);
+            if (granted != MqttQoS.FAILURE) {
+                deliverRetainedForFilter(clientId, requests.get(i).getTopicFilter(), granted);
+            }
+        }
     }
     
     /**
@@ -540,6 +606,7 @@ public class MqttMessageProcessor {
         if (clientId != null) {
             log.info("Client {} disconnected", clientId);
             subscriptionManager.unsubscribeAll(clientId);
+            inflightTracker.removeClient(clientId);
             connectionManager.removeConnection(clientId);
             MqttConnectionState.clear(ctx.channel());
         }
@@ -555,6 +622,7 @@ public class MqttMessageProcessor {
                 clientId, disconnect.getReasonCode(), 
                 disconnect.getProperties().getReasonString());
             subscriptionManager.unsubscribeAll(clientId);
+            inflightTracker.removeClient(clientId);
             connectionManager.removeConnection(clientId);
             MqttConnectionState.clear(ctx.channel());
         }

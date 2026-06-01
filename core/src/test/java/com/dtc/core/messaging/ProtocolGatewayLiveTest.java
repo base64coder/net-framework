@@ -1,8 +1,11 @@
 package com.dtc.core.messaging;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -10,6 +13,7 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 import com.dtc.core.messaging.custom.CustomFramingClient;
 import com.dtc.core.messaging.mqtt.MqttGatewayClient;
+import com.dtc.core.network.mqtt.message.MqttQoS;
 import com.dtc.core.network.mqtt.message.publish.Mqtt3Publish;
 import com.dtc.core.messaging.udp.UdpGatewayClient;
 import com.dtc.core.messaging.websocket.WebSocketGatewayClient;
@@ -84,6 +88,56 @@ class ProtocolGatewayLiveTest {
             Mqtt3Publish received = subscriber.readPublish();
             assertNotNull(received);
             assertTrue(new String(received.getPayload(), java.nio.charset.StandardCharsets.UTF_8).contains("p1-live"));
+        }
+    }
+
+    @Test
+    @DisplayName("MQTT 1883 QoS1/QoS2 + Retain 联机")
+    void mqttQoSRetainGateway() throws Exception {
+        int port = Integer.getInteger("mqtt.live.port", 1883);
+        assumeTrue(MqttGatewayClient.isPortOpen(HOST, port),
+                () -> "MQTT broker not listening on " + HOST + ":" + port);
+
+        String qos1Topic = "game/live/qos1";
+        String qos2Topic = "game/live/qos2";
+        String retainTopic = "game/live/retain";
+
+        try (MqttGatewayClient qos1Sub = new MqttGatewayClient(HOST, port);
+                MqttGatewayClient qos1Pub = new MqttGatewayClient(HOST, port)) {
+            qos1Sub.connect("live-qos1-sub");
+            qos1Pub.connect("live-qos1-pub");
+            qos1Sub.subscribe(qos1Topic, MqttQoS.AT_LEAST_ONCE, 11);
+            qos1Pub.publish(qos1Topic, "qos1-live", MqttQoS.AT_LEAST_ONCE, false, 101);
+            qos1Pub.expectPubAck(101);
+            Mqtt3Publish qos1Received = qos1Sub.readPublishQoS1();
+            assertEquals(qos1Topic, qos1Received.getTopic());
+            assertTrue(new String(qos1Received.getPayload(), StandardCharsets.UTF_8).contains("qos1-live"));
+        }
+
+        try (MqttGatewayClient qos2Sub = new MqttGatewayClient(HOST, port);
+                MqttGatewayClient qos2Pub = new MqttGatewayClient(HOST, port)) {
+            qos2Sub.connect("live-qos2-sub");
+            qos2Pub.connect("live-qos2-pub");
+            qos2Sub.subscribe(qos2Topic, MqttQoS.EXACTLY_ONCE, 12);
+            qos2Pub.publish(qos2Topic, "qos2-live", MqttQoS.EXACTLY_ONCE, false, 202);
+            qos2Pub.completePublisherQoS2(202);
+            Mqtt3Publish qos2Received = qos2Sub.readPublishQoS2();
+            assertEquals(qos2Topic, qos2Received.getTopic());
+            assertTrue(new String(qos2Received.getPayload(), StandardCharsets.UTF_8).contains("qos2-live"));
+        }
+
+        try (MqttGatewayClient retainPub = new MqttGatewayClient(HOST, port)) {
+            retainPub.connect("live-retain-pub");
+            retainPub.publishRetain(retainTopic, "retain-live-" + System.currentTimeMillis());
+        }
+
+        try (MqttGatewayClient retainSub = new MqttGatewayClient(HOST, port)) {
+            retainSub.connect("live-retain-sub");
+            retainSub.subscribe(retainTopic, 13);
+            Mqtt3Publish retained = retainSub.readPublish();
+            assertEquals(retainTopic, retained.getTopic());
+            assertTrue(retained.isRetain());
+            assertTrue(new String(retained.getPayload(), StandardCharsets.UTF_8).contains("retain-live-"));
         }
     }
 

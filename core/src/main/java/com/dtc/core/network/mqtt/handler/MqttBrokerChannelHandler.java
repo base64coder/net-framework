@@ -25,7 +25,7 @@ import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
 /**
- * MQTT Broker 热路径 Handler：CONNECT/PING/SUB/UNSUB/PUBLISH 路由在 EventLoop 同步完成（P0/P1）。
+ * MQTT Broker 热路径 Handler：CONNECT/PING/SUB/UNSUB/PUBLISH/QoS 控制在 EventLoop 同步完成（P0–P2）。
  * PUBLISH 在 Broker 路由后仍 fire 至下游 Disruptor 以触发 {@code @MqttHandler}。
  */
 @Singleton
@@ -73,6 +73,13 @@ public class MqttBrokerChannelHandler extends SimpleChannelInboundHandler<ByteBu
         if (messageType == MqttMessageType.PUBLISH.getType()) {
             brokerEngine.routePublish(ctx, frame);
             ctx.fireChannelRead(frame.retain());
+            return;
+        }
+        if (messageType == MqttMessageType.PUBACK.getType()
+                || messageType == MqttMessageType.PUBREC.getType()
+                || messageType == MqttMessageType.PUBREL.getType()
+                || messageType == MqttMessageType.PUBCOMP.getType()) {
+            brokerEngine.handle(ctx, frame);
             return;
         }
 

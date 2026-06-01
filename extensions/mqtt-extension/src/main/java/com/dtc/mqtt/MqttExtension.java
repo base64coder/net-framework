@@ -388,16 +388,18 @@ public class MqttExtension extends StatisticsAware implements ExtensionMain, Pro
     // ========== 辅助方法 ==========
 
     /**
-     * Broker 已在 EventLoop 同步处理的报文不入 Disruptor（CONNECT/PING/SUB/UNSUB；PUBLISH 仍入队供 @MqttHandler）。
+     * Broker 已在 EventLoop 同步处理的报文不入 Disruptor（CONNECT/QoS 控制/SUB/UNSUB/PING；PUBLISH 仍入队供 @MqttHandler）。
      */
     private static boolean isBrokerControlPacket(@Nullable Object message) {
         if (message instanceof io.netty.buffer.ByteBuf buf && buf.readableBytes() >= 1) {
             int type = (buf.getByte(buf.readerIndex()) >> 4) & 0x0F;
-            return type == 1 || type == 8 || type == 10 || type == 12;
+            return type == 1 || type == 4 || type == 5 || type == 6 || type == 7
+                    || type == 8 || type == 10 || type == 12;
         }
         if (message instanceof byte[] bytes && bytes.length >= 1) {
             int type = (bytes[0] >> 4) & 0x0F;
-            return type == 1 || type == 8 || type == 10 || type == 12;
+            return type == 1 || type == 4 || type == 5 || type == 6 || type == 7
+                    || type == 8 || type == 10 || type == 12;
         }
         return false;
     }

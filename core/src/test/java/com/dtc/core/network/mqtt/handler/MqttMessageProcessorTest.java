@@ -18,6 +18,8 @@ import com.dtc.core.network.mqtt.message.ping.Mqtt3PingReq;
 import com.dtc.core.network.mqtt.message.ping.Mqtt3PingResp;
 import com.dtc.core.network.mqtt.message.disconnect.Mqtt3Disconnect;
 import com.dtc.core.network.mqtt.auth.MqttAuthorizer;
+import com.dtc.core.network.mqtt.inflight.MqttInflightTracker;
+import com.dtc.core.network.mqtt.retain.MqttRetainStore;
 import com.dtc.core.network.mqtt.subscription.MqttSubscriptionManager;
 import com.dtc.core.network.mqtt.session.MqttSessionManager;
 
@@ -71,7 +73,9 @@ class MqttMessageProcessorTest {
             sessionManager,
             subscriptionManager,
             connectHandler,
-            authorizer
+            authorizer,
+            new MqttInflightTracker(),
+            new MqttRetainStore()
         );
         when(authorizer.authorizePublish(anyString(), anyString())).thenReturn(true);
         when(authorizer.authorizeSubscribe(anyString(), anyString())).thenReturn(true);

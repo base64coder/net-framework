@@ -12,15 +12,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import com.dtc.core.network.mqtt.MqttConnectionManager;
-import com.dtc.core.network.mqtt.auth.AllowAllMqttAuthorizer;
-import com.dtc.core.network.mqtt.codec.MqttFrameDecoder;
 import com.dtc.core.network.mqtt.message.MqttMessageType;
 import com.dtc.core.network.mqtt.message.MqttQoS;
 import com.dtc.core.network.mqtt.message.publish.Mqtt3Publish;
 import com.dtc.core.network.mqtt.message.subscribe.Mqtt3Subscribe;
-import com.dtc.core.network.mqtt.session.MqttSessionManager;
-import com.dtc.core.network.mqtt.subscription.MqttSubscriptionManager;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -29,21 +24,11 @@ import io.netty.channel.embedded.EmbeddedChannel;
 @DisplayName("MQTT P1 Broker Pub/Sub 嵌入式")
 class MqttBrokerPubSubEmbeddedTest {
 
-    private MqttConnectionManager connectionManager;
-    private MqttSubscriptionManager subscriptionManager;
     private MqttBrokerChannelHandler brokerHandler;
 
     @BeforeEach
     void setUp() {
-        connectionManager = new MqttConnectionManager();
-        subscriptionManager = new MqttSubscriptionManager(new AllowAllMqttAuthorizer());
-        MqttSessionManager sessionManager = new MqttSessionManager();
-        MqttConnectHandler connectHandler = new MqttConnectHandler(connectionManager, sessionManager);
-        MqttMessageProcessor processor = new MqttMessageProcessor(
-                connectionManager, sessionManager, subscriptionManager, connectHandler, new AllowAllMqttAuthorizer());
-        MqttBrokerEngine engine = new MqttBrokerEngine(processor);
-        brokerHandler = new MqttBrokerChannelHandler(
-                connectHandler, engine, connectionManager, subscriptionManager);
+        brokerHandler = MqttBrokerTestSupport.newBrokerStack().brokerHandler();
     }
 
     @Test
@@ -104,42 +89,6 @@ class MqttBrokerPubSubEmbeddedTest {
     }
 
     private EmbeddedChannel openConnectedChannel(String clientId) {
-        EmbeddedChannel channel = new EmbeddedChannel(new MqttFrameDecoder(1024 * 1024), brokerHandler);
-        channel.writeInbound(Unpooled.wrappedBuffer(buildConnectPacket(clientId)));
-        ByteBuf connAck = channel.readOutbound();
-        assertNotNull(connAck);
-        connAck.release();
-        return channel;
-    }
-
-    private static byte[] buildConnectPacket(String clientId) {
-        byte[] id = clientId.getBytes(StandardCharsets.UTF_8);
-        int rem = 2 + 4 + 2 + 1 + 1 + 2 + id.length;
-        ByteBuf buf = Unpooled.buffer();
-        buf.writeByte(0x10);
-        writeRemainingLength(buf, rem);
-        buf.writeShort(4);
-        buf.writeBytes("MQTT".getBytes(StandardCharsets.UTF_8));
-        buf.writeByte(4);
-        buf.writeByte(0x02);
-        buf.writeByte(0x00);
-        buf.writeByte(60);
-        buf.writeShort(id.length);
-        buf.writeBytes(id);
-        byte[] out = new byte[buf.readableBytes()];
-        buf.readBytes(out);
-        buf.release();
-        return out;
-    }
-
-    private static void writeRemainingLength(ByteBuf buf, int length) {
-        do {
-            int digit = length % 128;
-            length /= 128;
-            if (length > 0) {
-                digit |= 0x80;
-            }
-            buf.writeByte(digit);
-        } while (length > 0);
+        return MqttBrokerTestSupport.openConnectedChannel(brokerHandler, clientId);
     }
 }

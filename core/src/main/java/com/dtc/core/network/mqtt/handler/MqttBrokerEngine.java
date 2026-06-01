@@ -5,7 +5,10 @@ import org.slf4j.LoggerFactory;
 
 import com.dtc.api.annotations.NotNull;
 import com.dtc.api.annotations.Nullable;
+import com.dtc.core.network.mqtt.codec.MqttDecoder;
 import com.dtc.core.network.mqtt.message.MqttMessage;
+import com.dtc.core.network.mqtt.message.subscribe.Mqtt3Subscribe;
+import com.dtc.core.network.mqtt.message.suback.Mqtt3SubAck;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -14,7 +17,7 @@ import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
 /**
- * MQTT Broker 同步引擎：SUBSCRIBE/SUBACK、UNSUBSCRIBE/UNSUBACK、PUBLISH QoS0 路由（P1）。
+ * MQTT Broker 同步引擎：SUB/UNSUB、PUBLISH 路由与 QoS 控制报文（P1/P2）。
  */
 @Singleton
 public class MqttBrokerEngine {
@@ -32,17 +35,26 @@ public class MqttBrokerEngine {
      * 在 EventLoop 上处理 Broker 报文并写出响应（若有）。
      */
     public void handle(@NotNull ChannelHandlerContext ctx, @NotNull ByteBuf frame) {
+        int readerIndex = frame.readerIndex();
+        MqttMessage decoded = MqttDecoder.decode(frame.retain());
+        frame.readerIndex(readerIndex);
         MqttMessage response = messageProcessor.processMessage(ctx, frame.retain());
         if (response != null) {
             ctx.writeAndFlush(Unpooled.wrappedBuffer(response.encode()));
+            if (decoded instanceof Mqtt3Subscribe subscribe && response instanceof Mqtt3SubAck subAck) {
+                messageProcessor.deliverRetainedAfterSubAck(ctx, subscribe, subAck.getGrantedQosLevels());
+            }
             log.trace("Broker response {} sent to {}", response.getMessageType(), ctx.channel().remoteAddress());
         }
     }
 
     /**
-     * 仅路由 PUBLISH（QoS0 转发），不返回给发布者的 ACK。
+     * 路由 PUBLISH 并回写发布者 QoS 确认（PUBACK/PUBREC）。
      */
     public void routePublish(@NotNull ChannelHandlerContext ctx, @NotNull ByteBuf frame) {
-        messageProcessor.processMessage(ctx, frame.retain());
+        MqttMessage response = messageProcessor.processMessage(ctx, frame.retain());
+        if (response != null) {
+            ctx.writeAndFlush(Unpooled.wrappedBuffer(response.encode()));
+        }
     }
 }

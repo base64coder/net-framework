@@ -20,6 +20,8 @@ import com.dtc.core.network.mqtt.handler.MqttBrokerChannelHandler;
 import com.dtc.core.network.mqtt.handler.MqttBrokerEngine;
 import com.dtc.core.network.mqtt.handler.MqttConnectHandler;
 import com.dtc.core.network.mqtt.handler.MqttMessageProcessor;
+import com.dtc.core.network.mqtt.inflight.MqttInflightTracker;
+import com.dtc.core.network.mqtt.retain.MqttRetainStore;
 import com.dtc.core.network.mqtt.session.MqttSessionManager;
 import com.dtc.core.network.mqtt.subscription.MqttSubscriptionManager;
 import com.dtc.core.network.tcp.GrpcTcpProtocolHandler;
@@ -55,6 +57,8 @@ public class ExtensionDependencyModule extends AbstractModule {
         bind(MqttSubscriptionManager.class).in(Singleton.class);
         bind(MqttConnectHandler.class).in(Singleton.class);
         bind(MqttMessageProcessor.class).in(Singleton.class);
+        bind(MqttInflightTracker.class).in(Singleton.class);
+        bind(MqttRetainStore.class).in(Singleton.class);
         bind(MqttBrokerEngine.class).in(Singleton.class);
         bind(MqttBrokerChannelHandler.class).in(Singleton.class);
         bind(MqttAuthorizer.class).to(AllowAllMqttAuthorizer.class).in(Singleton.class);
