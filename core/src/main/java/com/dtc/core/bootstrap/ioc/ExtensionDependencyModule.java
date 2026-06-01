@@ -14,6 +14,11 @@ import com.dtc.core.network.custom.DefaultCustomCodec;
 import com.dtc.core.network.mqtt.MqttConnectionManager;
 import com.dtc.core.network.mqtt.MqttMessageHelper;
 import com.dtc.core.network.mqtt.MqttServer;
+import com.dtc.core.network.mqtt.handler.MqttBrokerChannelHandler;
+import com.dtc.core.network.mqtt.handler.MqttConnectHandler;
+import com.dtc.core.network.mqtt.handler.MqttMessageProcessor;
+import com.dtc.core.network.mqtt.session.MqttSessionManager;
+import com.dtc.core.network.mqtt.subscription.MqttSubscriptionManager;
 import com.dtc.core.network.tcp.GrpcTcpProtocolHandler;
 import com.dtc.core.network.tcp.TcpConnectionManager;
 import com.dtc.core.network.tcp.TcpMessageHelper;
@@ -43,6 +48,11 @@ public class ExtensionDependencyModule extends AbstractModule {
         bind(MqttServer.class).in(Singleton.class);
         bind(MqttMessageHelper.class).in(Singleton.class);
         bind(MqttConnectionManager.class).in(Singleton.class);
+        bind(MqttSessionManager.class).in(Singleton.class);
+        bind(MqttSubscriptionManager.class).in(Singleton.class);
+        bind(MqttConnectHandler.class).in(Singleton.class);
+        bind(MqttMessageProcessor.class).in(Singleton.class);
+        bind(MqttBrokerChannelHandler.class).in(Singleton.class);
 
         bind(TcpServer.class).in(Singleton.class);
         bind(TcpMessageHelper.class).in(Singleton.class);

@@ -3,6 +3,8 @@ package com.dtc.core.network.netty;
 import com.dtc.api.ProtocolExtension;
 import com.dtc.api.annotations.NotNull;
 import com.dtc.api.annotations.Nullable;
+import com.dtc.core.network.mqtt.codec.MqttFrameDecoder;
+import com.dtc.core.network.mqtt.handler.MqttBrokerChannelHandler;
 import com.dtc.core.network.netty.codec.CodecFactory;
 import com.dtc.core.network.netty.stomp.StompOverWebSocketBrokerHandler;
 import io.netty.channel.ChannelPipeline;
@@ -32,11 +34,14 @@ public class PipelineConfigurer {
     private static final int MAX_FRAME_LENGTH = 1024 * 1024; // 1MB
 
     private final CodecFactory codecFactory;
+    private final MqttBrokerChannelHandler mqttBrokerChannelHandler;
     private final Map<String, BiConsumer<ChannelPipeline, ProtocolExtension>> pipelineConfigurers;
 
     @Inject
-    public PipelineConfigurer(@NotNull CodecFactory codecFactory) {
+    public PipelineConfigurer(@NotNull CodecFactory codecFactory,
+            @NotNull MqttBrokerChannelHandler mqttBrokerChannelHandler) {
         this.codecFactory = codecFactory;
+        this.mqttBrokerChannelHandler = mqttBrokerChannelHandler;
         this.pipelineConfigurers = initializePipelineConfigurers();
     }
 
@@ -86,10 +91,11 @@ public class PipelineConfigurer {
     }
 
     /**
-     * 配置 MQTT Pipeline。
+     * 配置 MQTT Pipeline：Remaining Length 拆包 + Broker 同步握手（CONNECT/PING），无 4 字节长度域。
      */
     private void configureMqttPipeline(@NotNull ChannelPipeline pipeline, @NotNull ProtocolExtension extension) {
-        addProtocolCodecs(pipeline, "mqtt");
+        pipeline.addLast("mqttFrameDecoder", new MqttFrameDecoder(MAX_FRAME_LENGTH));
+        pipeline.addLast("mqttBroker", mqttBrokerChannelHandler);
     }
 
     /**

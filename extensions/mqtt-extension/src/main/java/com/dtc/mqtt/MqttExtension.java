@@ -137,6 +137,11 @@ public class MqttExtension extends StatisticsAware implements ExtensionMain, Pro
         log.debug("MQTT message received from client: {}", ctx.channel().remoteAddress());
 
         try {
+            if (isBrokerControlPacket(message)) {
+                log.trace("Skipping Disruptor for broker-handled control packet");
+                return;
+            }
+
             // 处理 MQTT 消息 - 通过 Disruptor 异步处理
             if (message != null) {
                 // 创建网络消息事件
@@ -380,6 +385,21 @@ public class MqttExtension extends StatisticsAware implements ExtensionMain, Pro
     }
 
     // ========== 辅助方法 ==========
+
+    /**
+     * CONNECT / PINGREQ 由 {@link com.dtc.core.network.mqtt.handler.MqttBrokerChannelHandler} 同步处理，不入队。
+     */
+    private static boolean isBrokerControlPacket(@Nullable Object message) {
+        if (message instanceof io.netty.buffer.ByteBuf buf && buf.readableBytes() >= 1) {
+            int type = (buf.getByte(buf.readerIndex()) >> 4) & 0x0F;
+            return type == 1 || type == 12;
+        }
+        if (message instanceof byte[] bytes && bytes.length >= 1) {
+            int type = (bytes[0] >> 4) & 0x0F;
+            return type == 1 || type == 12;
+        }
+        return false;
+    }
 
     /**
      * 创建网络消息事件
