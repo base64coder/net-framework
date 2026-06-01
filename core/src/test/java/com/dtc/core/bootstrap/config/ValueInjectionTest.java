@@ -20,7 +20,7 @@ class ValueInjectionTest {
                     .serverName("test-server")
                     .configFolder("target/test-config-nonexistent-xyz")
                     .build();
-            ConfigurationService cs = new ConfigurationService(serverConfiguration, true);
+            ConfigurationService cs = new ConfigurationService(serverConfiguration, new ConfigurationRefreshRegistry(), true);
 
             assertEquals("network-service",
                     ConfigurationExpressions.resolveRequiredString(cs, "${app.name}"));
@@ -41,7 +41,7 @@ class ValueInjectionTest {
                 .serverName("unit")
                 .configFolder("target/absent")
                 .build();
-        ConfigurationService cs = new ConfigurationService(serverConfiguration, false);
+        ConfigurationService cs = new ConfigurationService(serverConfiguration, new ConfigurationRefreshRegistry(), false);
         cs.setConfiguration("my.key", "v1");
 
         assertEquals("v1", ConfigurationExpressions.resolvePlaceholder(cs, "${my.key}"));

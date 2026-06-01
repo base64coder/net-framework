@@ -26,6 +26,52 @@ public final class ConfigurationPropertiesBinder {
         return bind(configurationService, configClass, ann.prefix());
     }
 
+    /**
+     * 将最新配置写回已有实例（用于 {@link RefreshScope} 热刷新）。
+     */
+    public static <T> void rebind(@NotNull ConfigurationService configurationService,
+                                  @NotNull T instance,
+                                  @NotNull Class<T> configClass) {
+        ConfigurationProperties ann = configClass.getAnnotation(ConfigurationProperties.class);
+        if (ann == null) {
+            throw new IllegalArgumentException("Missing @ConfigurationProperties on " + configClass.getName());
+        }
+        rebind(configurationService, instance, configClass, ann.prefix());
+    }
+
+    public static <T> void rebind(@NotNull ConfigurationService configurationService,
+                                  @NotNull T instance,
+                                  @NotNull Class<T> configClass,
+                                  @NotNull String prefix) {
+        try {
+            BeanInfo info = Introspector.getBeanInfo(configClass, Object.class);
+            for (PropertyDescriptor pd : info.getPropertyDescriptors()) {
+                if ("class".equals(pd.getName())) {
+                    continue;
+                }
+                Method write = pd.getWriteMethod();
+                if (write == null) {
+                    continue;
+                }
+                String name = pd.getName();
+                String raw = firstNonNull(
+                        configurationService.getConfiguration(prefix + "." + toKebabCase(name)),
+                        configurationService.getConfiguration(prefix + "." + name));
+                if (raw == null) {
+                    continue;
+                }
+                raw = unquote(raw.trim());
+                Class<?> type = pd.getPropertyType();
+                Object coerced = coerce(raw, type, prefix + "." + name);
+                write.invoke(instance, coerced);
+            }
+        } catch (IntrospectionException e) {
+            throw new IllegalStateException("Failed to introspect " + configClass.getName(), e);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Failed to rebind " + configClass.getName(), e);
+        }
+    }
+
     public static <T> T bind(@NotNull ConfigurationService configurationService,
                              @NotNull Class<T> configClass,
                              @NotNull String prefix) {

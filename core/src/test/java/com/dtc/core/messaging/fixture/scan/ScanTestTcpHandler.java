@@ -1,4 +1,4 @@
-package com.dtc.core.messaging.fixture;
+package com.dtc.core.messaging.fixture.scan;
 
 import com.dtc.annotations.web.MessageHandler;
 import com.dtc.annotations.web.TcpHandler;

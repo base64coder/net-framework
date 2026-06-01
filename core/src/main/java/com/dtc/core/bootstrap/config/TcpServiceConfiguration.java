@@ -3,6 +3,7 @@ package com.dtc.core.bootstrap.config;
 import com.dtc.api.annotations.NotNull;
 import com.dtc.framework.annotations.Component;
 import com.dtc.framework.annotations.ConfigurationProperties;
+import com.dtc.framework.annotations.RefreshScope;
 
 /**
  * TCP 服务配置
@@ -33,6 +34,7 @@ import com.dtc.framework.annotations.ConfigurationProperties;
  * @author Network Service Template
  * @since 1.0.0
  */
+@RefreshScope
 @ConfigurationProperties(prefix = "dtc.services.tcp")
 @Component
 public class TcpServiceConfiguration {

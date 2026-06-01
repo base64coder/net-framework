@@ -10,7 +10,9 @@ import com.dtc.api.annotations.NotNull;
 import com.dtc.api.annotations.Nullable;
 import com.dtc.core.messaging.MessageHandlerRegistry;
 import com.dtc.core.messaging.NetworkMessageEvent;
+import com.dtc.core.network.exception.ApiException;
 import com.dtc.core.network.exception.NetworkMessageExceptionSupport;
+import com.dtc.core.network.netty.ChannelExceptions;
 
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
@@ -88,11 +90,23 @@ public class WebSocketMessageHandler {
                 
                 if (handler != null) {
                     try {
-                        // 调用用户定义的处理器方法
-                        handler.invoke(ctx, text);
+                        Object result = handler.invoke(ctx, text);
+                        if (result == null && handler.getMethod().getReturnType() == void.class) {
+                            return;
+                        }
+                        if (result instanceof String response) {
+                            ctx.writeAndFlush(new TextWebSocketFrame(response));
+                        }
                         return;
                     } catch (Exception e) {
-                        log.error("Failed to invoke WebSocket handler", e);
+                        Throwable cause = ChannelExceptions.rootCause(e);
+                        if (cause instanceof ApiException) {
+                            log.debug("WebSocket handler business exception: {}", cause.getMessage());
+                        } else {
+                            log.error("Failed to invoke WebSocket handler", e);
+                        }
+                        sendErrorResponse(ctx, cause);
+                        return;
                     }
                 }
             }

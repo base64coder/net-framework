@@ -9,17 +9,6 @@ server:
 # 服务配置（每个服务独立配置）
 dtc:
   services:
-    http:
-      port: 8080
-      host: 0.0.0.0
-      enabled: false
-      max-connections: 1000
-      request-timeout: 30000
-      cors-enabled: true
-      cors-origins: "*"
-      rate-limit-enabled: true
-      rate-limit-max-requests: 100
-      rate-limit-window-ms: 60000
     websocket:
       port: 8081
       host: 0.0.0.0

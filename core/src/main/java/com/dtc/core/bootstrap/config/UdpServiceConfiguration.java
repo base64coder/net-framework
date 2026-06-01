@@ -3,12 +3,14 @@ package com.dtc.core.bootstrap.config;
 import com.dtc.api.annotations.NotNull;
 import com.dtc.framework.annotations.Component;
 import com.dtc.framework.annotations.ConfigurationProperties;
+import com.dtc.framework.annotations.RefreshScope;
 
 /**
  * UDP 服务配置
  * 
  * @ConfigurationProperties(prefix = "dtc.services.udp")
  */
+@RefreshScope
 @ConfigurationProperties(prefix = "dtc.services.udp")
 @Component
 public class UdpServiceConfiguration {

@@ -89,7 +89,6 @@ public class PipelineConfigurer {
      * 配置 MQTT Pipeline。
      */
     private void configureMqttPipeline(@NotNull ChannelPipeline pipeline, @NotNull ProtocolExtension extension) {
-        addFrameCodecs(pipeline);
         addProtocolCodecs(pipeline, "mqtt");
     }
 

@@ -7,7 +7,12 @@ import com.dtc.api.annotations.NotNull;
 import com.dtc.api.annotations.Nullable;
 import com.dtc.core.messaging.MessageHandlerRegistry;
 import com.dtc.core.messaging.NetworkMessageEvent;
+import com.dtc.core.network.exception.ApiException;
 import com.dtc.core.network.exception.NetworkMessageExceptionSupport;
+import com.dtc.core.network.netty.ChannelExceptions;
+import com.dtc.core.network.mqtt.message.connack.Mqtt3ConnAck;
+import com.dtc.core.network.mqtt.message.connack.MqttConnAckReturnCode;
+import com.dtc.core.network.mqtt.message.publish.Mqtt3Publish;
 import com.dtc.core.network.mqtt.message.disconnect.Mqtt3Disconnect;
 
 import io.netty.buffer.ByteBuf;
@@ -150,13 +155,15 @@ public class MqttMessageHandler {
 
     private void handleConnectMessage(@NotNull ChannelHandlerContext ctx, @NotNull ByteBuf message) {
         log.debug("Processing MQTT CONNECT message");
-        // 使用新的解码器处理 CONNECT 消息
-        com.dtc.core.network.mqtt.message.MqttMessage mqttMessage = 
-            com.dtc.core.network.mqtt.codec.Mqtt3Decoder.decode(message);
-        if (mqttMessage instanceof com.dtc.core.network.mqtt.message.connect.Mqtt3Connect) {
-            // TODO: 使用 MqttMessageProcessor 处理
-            log.info("Decoded CONNECT message: {}", 
-                ((com.dtc.core.network.mqtt.message.connect.Mqtt3Connect) mqttMessage).getClientIdentifier());
+        com.dtc.core.network.mqtt.message.MqttMessage mqttMessage =
+                com.dtc.core.network.mqtt.codec.Mqtt3Decoder.decode(message.retain());
+        if (mqttMessage instanceof com.dtc.core.network.mqtt.message.connect.Mqtt3Connect connect) {
+            log.info("Decoded CONNECT message: {}", connect.getClientIdentifier());
+            Mqtt3ConnAck connAck = new Mqtt3ConnAck(
+                    connect.getProtocolVersion(),
+                    false,
+                    MqttConnAckReturnCode.ACCEPTED);
+            ctx.writeAndFlush(Unpooled.wrappedBuffer(connAck.encode()));
         }
     }
 
@@ -171,40 +178,44 @@ public class MqttMessageHandler {
      */
     private void handlePublishMessage(@NotNull ChannelHandlerContext ctx, @NotNull ByteBuf message) {
         log.debug("Processing MQTT PUBLISH message");
-        
+
         try {
-            // 解析MQTT PUBLISH消息，提取主题和负载
-            // 这里简化处理，实际需要解析消息剩余长度
-            int remainingLength = message.readableBytes();
-            if (remainingLength > 0) {
-                // 解析主题和负载，这里简化处理
-                // 实际需要按照MQTT协议解析消息剩余长度UTF-8编码的主题和负载
-                byte[] data = new byte[remainingLength];
-                message.getBytes(message.readerIndex(), data);
-                String topic = ""; // 主题需要从消息中解析
-                String payload = new String(data, java.nio.charset.StandardCharsets.UTF_8);
-                
-                // 查找注解驱动的处理器
+            com.dtc.core.network.mqtt.message.MqttMessage decoded =
+                    com.dtc.core.network.mqtt.codec.Mqtt3Decoder.decode(message.retain());
+            if (decoded instanceof Mqtt3Publish publish) {
+                String topic = publish.getTopic();
+                String payload = new String(publish.getPayload(), java.nio.charset.StandardCharsets.UTF_8);
+
                 if (messageHandlerRegistry != null) {
-                    MessageHandlerRegistry.HandlerMethod handler = 
-                        messageHandlerRegistry.findMqttHandler("PUBLISH", topic);
-                    
+                    MessageHandlerRegistry.HandlerMethod handler =
+                            messageHandlerRegistry.findMqttHandler("PUBLISH", topic);
                     if (handler != null) {
                         try {
-                            // 调用用户定义的处理器方法
-                            handler.invoke(ctx, message);
+                            Object result = handler.invoke(ctx, topic, payload);
+                            if (result == null && handler.getMethod().getReturnType() == void.class) {
+                                return;
+                            }
+                            if (result instanceof String response) {
+                                log.debug("MQTT PUBLISH handler response: {}", response);
+                            }
                             return;
                         } catch (Exception e) {
-                            log.error("Failed to invoke MQTT handler", e);
+                            Throwable cause = ChannelExceptions.rootCause(e);
+                            if (cause instanceof ApiException) {
+                                log.debug("MQTT handler business exception: {}", cause.getMessage());
+                            } else {
+                                log.error("Failed to invoke MQTT handler", e);
+                            }
+                            sendErrorResponse(ctx, cause);
+                            return;
                         }
                     }
                 }
             }
-            
-            // 如果未找到注解驱动的处理器，使用默认处理器
             log.debug("No annotation-driven handler found for MQTT PUBLISH message, using default handler");
         } catch (Exception e) {
             log.error("Error processing MQTT PUBLISH message", e);
+            sendErrorResponse(ctx, e);
         }
     }
 

@@ -1,6 +1,7 @@
 package com.dtc.core.bootstrap.ioc;
 
 import com.dtc.api.annotations.NotNull;
+import com.dtc.core.bootstrap.config.ConfigurationRefreshRegistry;
 import com.dtc.core.bootstrap.config.ConfigurationService;
 import com.dtc.core.bootstrap.config.ServerConfiguration;
 import com.dtc.core.bootstrap.config.ServerId;
@@ -22,6 +23,7 @@ public class ConfigurationModule extends AbstractModule {
     protected void configure() {
         bind(ServerConfiguration.class).toInstance(configuration);
         bind(ServerId.class).toInstance(new ServerId(configuration.getServerId()));
+        bind(ConfigurationRefreshRegistry.class).in(Singleton.class);
         bind(ConfigurationService.class).in(Singleton.class);
     }
 }

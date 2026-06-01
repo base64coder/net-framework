@@ -10,7 +10,9 @@ import com.dtc.api.annotations.NotNull;
 import com.dtc.api.annotations.Nullable;
 import com.dtc.core.messaging.MessageHandlerRegistry;
 import com.dtc.core.messaging.NetworkMessageEvent;
+import com.dtc.core.network.exception.ApiException;
 import com.dtc.core.network.exception.NetworkMessageExceptionSupport;
+import com.dtc.core.network.netty.ChannelExceptions;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
@@ -91,11 +93,23 @@ public class UdpMessageHandler {
                 
                 if (handler != null) {
                     try {
-                        // 调用用户定义的处理器方法
-                        handler.invoke(ctx, sender, messageContent, data);
+                        Object result = handler.invoke(ctx, sender, messageContent, data);
+                        if (result == null && handler.getMethod().getReturnType() == void.class) {
+                            return;
+                        }
+                        if (result instanceof String response) {
+                            sendResponse(ctx, sender, response);
+                        }
                         return;
                     } catch (Exception e) {
-                        log.error("Failed to invoke UDP handler", e);
+                        Throwable cause = ChannelExceptions.rootCause(e);
+                        if (cause instanceof ApiException) {
+                            log.debug("UDP handler business exception: {}", cause.getMessage());
+                        } else {
+                            log.error("Failed to invoke UDP handler", e);
+                        }
+                        sendErrorResponse(ctx, sender, cause);
+                        return;
                     }
                 }
             }
@@ -127,7 +141,11 @@ public class UdpMessageHandler {
         try {
             ByteBuf buffer = ctx.alloc().buffer();
             buffer.writeBytes(response.getBytes(StandardCharsets.UTF_8));
-            DatagramPacket packet = new DatagramPacket(buffer, recipient);
+            InetSocketAddress sender = recipient;
+            if (ctx.channel().localAddress() instanceof InetSocketAddress local) {
+                sender = local;
+            }
+            DatagramPacket packet = new DatagramPacket(buffer, recipient, sender);
             ctx.writeAndFlush(packet);
             log.debug("UDP response sent to {}: {}", recipient, response);
         } catch (Exception e) {
@@ -146,7 +164,11 @@ public class UdpMessageHandler {
             byte[] payload = exceptionSupport.toErrorPayload("UDP", error);
             ByteBuf buffer = ctx.alloc().buffer(payload.length);
             buffer.writeBytes(payload);
-            ctx.writeAndFlush(new DatagramPacket(buffer, recipient));
+            InetSocketAddress sender = recipient;
+            if (ctx.channel().localAddress() instanceof InetSocketAddress local) {
+                sender = local;
+            }
+            ctx.writeAndFlush(new DatagramPacket(buffer, recipient, sender));
         } catch (Exception e) {
             log.error("Failed to send error response to UDP client: {}", recipient, e);
         }

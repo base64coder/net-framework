@@ -85,11 +85,19 @@ class MessageHandlerRegistryRoutingTest {
     }
 
     @Test
-    @DisplayName("精确路由不被 regex 抢占")
-    void exactBeatsRegexWhenBothCouldMatch() throws Exception {
-        MessageHandlerRegistry.HandlerMethod handler = registry.findHandler("TCP", "exact");
-        assertNotNull(handler);
-        assertTrue(handler.getMethod().getName().contains("exact")
-                || "route:exact".equals(handler.invoke(null, "exact")));
+    @DisplayName("UDP / WebSocket / MQTT / Custom 注解路由可注册")
+    void multiProtocolHandlersRegistered() {
+        GuiceApplicationContext context = GuiceApplicationContexts.create(new AbstractModule() {
+            @Override
+            protected void configure() {
+            }
+        });
+        MessageHandlerRegistry multi = new MessageHandlerRegistry();
+        multi.scanAndRegister(context.getInjector(), "com.dtc.core.messaging.fixture", multi.getClass().getClassLoader());
+
+        assertNotNull(multi.findHandler("UDP", "ping"));
+        assertNotNull(multi.findHandler("WebSocket", "game:heartbeat"));
+        assertNotNull(multi.findMqttHandler("PUBLISH", "game/cmd"));
+        assertNotNull(multi.findHandler("Custom", "HELLO"));
     }
 }

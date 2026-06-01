@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.dtc.annotations.web.CustomHandler;
 import com.dtc.annotations.web.MessageHandler;
 import com.dtc.annotations.web.MqttHandler;
 import com.dtc.annotations.web.TcpHandler;
@@ -112,6 +113,9 @@ public class MessageHandlerRegistry {
                 }
                 if (hasAnnotationNamed(method, MqttHandler.class.getName())) {
                     registerMqttHandler(handlerInstance, method);
+                }
+                if (hasAnnotationNamed(method, CustomHandler.class.getName())) {
+                    registerCustomHandler(handlerInstance, method);
                 }
             }
             
@@ -223,6 +227,21 @@ public class MessageHandlerRegistry {
         }
     }
     
+    /**
+     * 注册 Custom 协议处理器
+     */
+    private void registerCustomHandler(@NotNull Object handlerInstance, @NotNull Method method) {
+        for (java.lang.annotation.Annotation annotation : method.getAnnotations()) {
+            if (!CustomHandler.class.getName().equals(annotation.annotationType().getName())) {
+                continue;
+            }
+            String route = readAnnotationString(annotation, "value", "");
+            int priority = readAnnotationInt(annotation, "priority", 0);
+            registerHandler("Custom", route, handlerInstance, method, priority);
+            return;
+        }
+    }
+
     /**
      * 注册MQTT处理器
      */

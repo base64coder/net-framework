@@ -24,7 +24,7 @@ class ConfigurationServiceTest {
     void setUp() {
         MockitoAnnotations.openMocks(this);
         when(serverConfiguration.getServerName()).thenReturn("test-server");
-        configurationService = new ConfigurationService(serverConfiguration, false);
+        configurationService = new ConfigurationService(serverConfiguration, new ConfigurationRefreshRegistry(), false);
     }
 
     @Test
@@ -85,9 +85,9 @@ class ConfigurationServiceTest {
     @Test
     void toEnvironmentVariableNameConvertsDotsAndHyphens() {
         assertEquals(
-                "DTC_SERVICES_HTTP_MAX_CONNECTIONS",
-                ConfigurationService.toEnvironmentVariableName("dtc.services.http.max-connections"));
-        assertEquals("DTC_SERVICES_HTTP_PORT", ConfigurationService.toEnvironmentVariableName("dtc.services.http.port"));
+                "DTC_SERVICES_TCP_KEEP_ALIVE",
+                ConfigurationService.toEnvironmentVariableName("dtc.services.tcp.keep-alive"));
+        assertEquals("DTC_SERVICES_TCP_PORT", ConfigurationService.toEnvironmentVariableName("dtc.services.tcp.port"));
     }
 
     @Test

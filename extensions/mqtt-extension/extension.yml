@@ -1,0 +1,14 @@
+id: mqtt-extension
+name: MQTT Protocol Extension
+version: 1.0.0
+author: Network Service Template
+description: MQTT protocol extension for IoT messaging
+priority: 90
+start-priority: 900
+main-class: com.dtc.mqtt.MqttExtension
+configuration:
+  enabled: true
+  port: "1883"
+  protocol-name: MQTT
+  max-message-size: "268435456"
+  keep-alive: "60"

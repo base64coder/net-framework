@@ -7,7 +7,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import com.dtc.core.bootstrap.ioc.GuiceApplicationContexts;
-import com.dtc.core.messaging.fixture.ScanTestTcpHandler;
+import com.dtc.core.messaging.fixture.scan.ScanTestTcpHandler;
 import com.dtc.framework.context.GuiceApplicationContext;
 import com.google.inject.AbstractModule;
 

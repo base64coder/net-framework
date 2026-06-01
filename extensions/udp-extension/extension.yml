@@ -1,0 +1,14 @@
+id: udp-extension
+name: UDP Protocol Extension
+version: 1.0.0
+author: Network Service Template
+description: UDP protocol extension for real-time communication, IoT, and game servers
+priority: 65
+start-priority: 700
+main-class: com.dtc.udp.UdpExtension
+configuration:
+  enabled: true
+  port: "9997"
+  protocol-name: UDP
+  max-packet-size: "65507"
+  broadcast-enabled: true

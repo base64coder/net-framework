@@ -16,8 +16,8 @@ class BootstrapConfigurationLoaderTest {
 
     @Test
     void joinYamlListTreatsNullElementsAsEmpty() {
-        assertEquals("a,,c", BootstrapConfigurationLoader.joinYamlList(Arrays.asList("a", null, "c")));
-        assertEquals("", BootstrapConfigurationLoader.joinYamlList(List.of()));
+        assertEquals("a,,c", YamlConfigurationSupport.joinYamlList(Arrays.asList("a", null, "c")));
+        assertEquals("", YamlConfigurationSupport.joinYamlList(List.of()));
     }
 
     @Test
@@ -40,19 +40,6 @@ class BootstrapConfigurationLoaderTest {
     }
 
     private static Map<String, String> loadFlattenedYaml(ByteArrayInputStream in) throws Exception {
-        org.yaml.snakeyaml.Yaml yaml = new org.yaml.snakeyaml.Yaml();
-        @SuppressWarnings("unchecked")
-        Map<String, Object> root = yaml.load(in);
-        Map<String, String> out = new LinkedHashMap<>();
-        invokeFlatten(root, out);
-        return out;
-    }
-
-    @SuppressWarnings("unchecked")
-    private static void invokeFlatten(Map<String, Object> root, Map<String, String> out) throws Exception {
-        var method = BootstrapConfigurationLoader.class.getDeclaredMethod(
-                "flattenMapToStrings", Map.class, String.class, Map.class);
-        method.setAccessible(true);
-        method.invoke(null, root, "", out);
+        return YamlConfigurationSupport.flattenYaml(in);
     }
 }

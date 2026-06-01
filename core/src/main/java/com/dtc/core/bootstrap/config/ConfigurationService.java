@@ -1,5 +1,7 @@
 package com.dtc.core.bootstrap.config;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -14,8 +16,7 @@ import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
 /**
- * 配置服务：合并 {@link ServerConfiguration}、类路径与配置目录下的 application*.yml / .properties，
- * 以及系统属性、环境变量（与 YAML 平面键一致）。
+ * 统一配置服务：仅 YAML（.yml / .yaml）、Profile、加密项解密、热刷新与 {@link RefreshScope} 重绑定。
  */
 @Singleton
 public class ConfigurationService {
@@ -24,22 +25,28 @@ public class ConfigurationService {
 
     private final @NotNull ServerConfiguration serverConfiguration;
     private final @NotNull Map<String, String> dynamicConfiguration;
+    private final @NotNull List<ConfigurationChangeListener> changeListeners;
+    private final @NotNull ConfigurationRefreshRegistry refreshRegistry;
+    private final @NotNull String activeProfile;
+
+    private volatile ConfigurationValueDecryptor decryptor = new ConfigurationValueDecryptor(Map.of());
 
     @Inject
-    public ConfigurationService(@NotNull ServerConfiguration serverConfiguration) {
-        this(serverConfiguration, true);
+    public ConfigurationService(@NotNull ServerConfiguration serverConfiguration,
+                                @NotNull ConfigurationRefreshRegistry refreshRegistry) {
+        this(serverConfiguration, refreshRegistry, true);
     }
 
-    /**
-     * @param loadConfigurationFiles {@code true} 时从类路径与 {@link ServerConfiguration#getConfigFolder()} 装载配置
-     */
-    ConfigurationService(@NotNull ServerConfiguration serverConfiguration, boolean loadConfigurationFiles) {
+    ConfigurationService(@NotNull ServerConfiguration serverConfiguration,
+                         @NotNull ConfigurationRefreshRegistry refreshRegistry,
+                         boolean loadConfigurationFiles) {
         this.serverConfiguration = serverConfiguration;
+        this.refreshRegistry = refreshRegistry;
         this.dynamicConfiguration = new ConcurrentHashMap<>();
+        this.changeListeners = new ArrayList<>();
+        this.activeProfile = BootstrapConfigurationLoader.resolveActiveProfile();
         if (loadConfigurationFiles) {
-            BootstrapConfigurationLoader.loadFlatInto(serverConfiguration, dynamicConfiguration);
-            log.info("Configuration service loaded {} entries for server: {}",
-                    dynamicConfiguration.size(), serverConfiguration.getServerName());
+            reloadConfiguration();
         } else {
             log.info("Configuration service initialized (no file load) for server: {}",
                     serverConfiguration.getServerName());
@@ -51,17 +58,27 @@ public class ConfigurationService {
         return serverConfiguration;
     }
 
+    @NotNull
+    public String getActiveProfile() {
+        return activeProfile;
+    }
+
+    public boolean isProfileActive(@NotNull String profile) {
+        return activeProfile.equalsIgnoreCase(profile);
+    }
+
     @Nullable
     public String getConfiguration(@NotNull String key) {
         String value = dynamicConfiguration.get(key);
         if (value != null) {
-            return value;
+            return decryptor.decryptIfNeeded(value);
         }
         value = System.getProperty(key);
         if (value != null) {
-            return value;
+            return decryptor.decryptIfNeeded(value);
         }
-        return System.getenv(toEnvironmentVariableName(key));
+        value = System.getenv(toEnvironmentVariableName(key));
+        return decryptor.decryptIfNeeded(value);
     }
 
     @Nullable
@@ -71,13 +88,15 @@ public class ConfigurationService {
     }
 
     public void setConfiguration(@NotNull String key, @NotNull String value) {
-        dynamicConfiguration.put(key, value);
-        log.debug("Configuration updated: {} = {}", key, value);
+        String oldValue = dynamicConfiguration.put(key, value);
+        notifyConfigurationChange(key, oldValue, value);
     }
 
     public void removeConfiguration(@NotNull String key) {
-        dynamicConfiguration.remove(key);
-        log.debug("Configuration removed: {}", key);
+        String oldValue = dynamicConfiguration.remove(key);
+        if (oldValue != null) {
+            notifyConfigurationChange(key, oldValue, null);
+        }
     }
 
     @NotNull
@@ -86,10 +105,69 @@ public class ConfigurationService {
     }
 
     /**
-     * 将平面配置键转为环境变量名（{@code .} 与 {@code -} → {@code _}，再转大写）。
+     * 从磁盘重新加载 YAML，解密敏感项，刷新 {@link RefreshScope} 注册对象并通知监听器。
      */
+    public synchronized void reloadConfiguration() {
+        log.info("Reloading configuration (profile={})...", activeProfile);
+        Map<String, String> previous = Map.copyOf(dynamicConfiguration);
+        dynamicConfiguration.clear();
+        BootstrapConfigurationLoader.loadFlatInto(serverConfiguration, dynamicConfiguration);
+        decryptor = new ConfigurationValueDecryptor(dynamicConfiguration);
+        applyDecryptionToStoredValues();
+        refreshRegistry.refreshAll();
+        dynamicConfiguration.forEach((key, value) -> {
+            String oldValue = previous.get(key);
+            if (oldValue == null || !oldValue.equals(value)) {
+                notifyConfigurationChange(key, oldValue, value);
+            }
+        });
+        log.info("Configuration reloaded: {} keys", dynamicConfiguration.size());
+    }
+
+    private void applyDecryptionToStoredValues() {
+        for (String key : List.copyOf(dynamicConfiguration.keySet())) {
+            if (isCryptoKey(key)) {
+                continue;
+            }
+            String raw = dynamicConfiguration.get(key);
+            if (raw == null) {
+                continue;
+            }
+            String decrypted = decryptor.decryptIfNeeded(raw);
+            if (decrypted != null && !decrypted.equals(raw)) {
+                dynamicConfiguration.put(key, decrypted);
+            }
+        }
+    }
+
+    private static boolean isCryptoKey(@NotNull String key) {
+        return ConfigurationValueDecryptor.appKeyProperty().equals(key)
+                || ConfigurationValueDecryptor.appPublicKeyProperty().equals(key);
+    }
+
+    public void addChangeListener(@NotNull ConfigurationChangeListener listener) {
+        changeListeners.add(listener);
+    }
+
+    private void notifyConfigurationChange(@Nullable String key, @Nullable String oldValue, @Nullable String newValue) {
+        for (ConfigurationChangeListener listener : changeListeners) {
+            try {
+                listener.onConfigurationChange(key, oldValue, newValue);
+            } catch (Exception e) {
+                log.error("Error in configuration change listener", e);
+            }
+        }
+    }
+
     @NotNull
     public static String toEnvironmentVariableName(@NotNull String propertyKey) {
         return propertyKey.replace(".", "_").replace("-", "_").toUpperCase(Locale.ROOT);
+    }
+
+    /**
+     * 配置变更监听器。
+     */
+    public interface ConfigurationChangeListener {
+        void onConfigurationChange(@Nullable String key, @Nullable String oldValue, @Nullable String newValue);
     }
 }

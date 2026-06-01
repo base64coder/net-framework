@@ -119,6 +119,23 @@ public ResponseEntity<String> login(ChannelHandlerContext ctx, String payload) {
 
 更多协议见 [TCP 请求处理逻辑](TCP_REQUEST_PROCESSING_LOGIC.md) 与各 `extensions/*-extension`。
 
+### 2. 配置（仅 YAML）
+
+- **应用配置**：`application.yml` 或 `application.yaml`（classpath 与 `conf/` 目录）；Profile 变体 `application-{profile}.yml` / `.yaml` 后加载覆盖。
+- **扩展描述**：各扩展目录下的 `extension.yml` / `extension.yaml`（不再使用 `extension.xml`）。
+- **敏感项**：在 YAML 中写 `{enc-aes}…` / `{enc-rsa}…`，由 `dtc.config.app-key`、`dtc.config.app-public-key` 解密后注入。
+- **热刷新**：调用 `ConfigurationService.reloadConfiguration()`；带 `@RefreshScope` 的 `@ConfigurationProperties` Bean 会重新绑定到内存单例。
+
+```yaml
+dtc:
+  config:
+    app-key: ${APP_KEY}
+    app-public-key: ${APP_PUBLIC_KEY}
+  services:
+    tcp:
+      port: 9999
+```
+
 ### 3. 自定义协议扩展
 
 实现一个自定义协议只需三步：

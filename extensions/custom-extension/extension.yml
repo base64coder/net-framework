@@ -1,0 +1,12 @@
+id: custom-extension
+name: Custom Protocol Extension
+version: 1.0.0
+author: Network Service Template
+description: Custom protocol extension with custom codecs
+priority: 100
+start-priority: 1000
+main-class: com.dtc.custom.CustomProtocolExtension
+configuration:
+  enabled: true
+  port: "9999"
+  protocol-name: CustomProtocol
