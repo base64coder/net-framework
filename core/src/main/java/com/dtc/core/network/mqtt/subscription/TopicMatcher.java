@@ -146,4 +146,18 @@ public class TopicMatcher {
         
         return true;
     }
+
+    /**
+     * MQTT §4.7.2：以 {@code $} 开头的主题名/过滤器为 Server 保留；客户端订阅需拒绝（SUBACK 0x80）。
+     */
+    public static boolean isReservedForServer(@NotNull String topicFilterOrName) {
+        return topicFilterOrName.startsWith("$");
+    }
+
+    /**
+     * 客户端是否允许订阅该过滤器（不含 {@code $} 保留前缀且语法合法）。
+     */
+    public static boolean isClientSubscriptionAllowed(@NotNull String topicFilter) {
+        return isValidTopicFilter(topicFilter) && !isReservedForServer(topicFilter);
+    }
 }

@@ -9,6 +9,7 @@ import com.dtc.core.network.mqtt.message.connack.Mqtt3ConnAck;
 import com.dtc.core.network.mqtt.message.connack.MqttConnAckReturnCode;
 import com.dtc.core.network.mqtt.session.MqttSession;
 import com.dtc.core.network.mqtt.session.MqttSessionManager;
+import com.dtc.core.network.mqtt.session.MqttConnectionState;
 
 import io.netty.channel.ChannelHandlerContext;
 import org.slf4j.Logger;
@@ -108,6 +109,7 @@ public class MqttConnectHandler {
         
         // 注册连接
         connectionManager.addConnection(clientId, ctx);
+        MqttConnectionState.bind(ctx.channel(), clientId);
         
         // 如果 Clean Session = false，恢复会话
         if (!connect.isCleanSession() && session != null) {

@@ -2,31 +2,38 @@ package com.dtc.core.network.mqtt.handler;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import com.dtc.core.network.mqtt.MqttConnectionManager;
+import com.dtc.core.network.mqtt.auth.AllowAllMqttAuthorizer;
 import com.dtc.core.network.mqtt.codec.MqttFrameDecoder;
 import com.dtc.core.network.mqtt.message.MqttMessageType;
 import com.dtc.core.network.mqtt.session.MqttSessionManager;
+import com.dtc.core.network.mqtt.subscription.MqttSubscriptionManager;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 
-@DisplayName("MQTT P0 Broker 管道")
+@DisplayName("MQTT P0/P1 Broker 管道")
 class MqttBrokerChannelHandlerTest {
 
-    private MqttConnectHandler connectHandler;
     private MqttBrokerChannelHandler brokerHandler;
 
     @BeforeEach
     void setUp() {
-        connectHandler = new MqttConnectHandler(new MqttConnectionManager(), new MqttSessionManager());
-        brokerHandler = new MqttBrokerChannelHandler(connectHandler);
+        MqttConnectionManager connectionManager = new MqttConnectionManager();
+        MqttSessionManager sessionManager = new MqttSessionManager();
+        MqttSubscriptionManager subscriptionManager = new MqttSubscriptionManager(new AllowAllMqttAuthorizer());
+        MqttConnectHandler connectHandler = new MqttConnectHandler(connectionManager, sessionManager);
+        MqttMessageProcessor processor = new MqttMessageProcessor(
+                connectionManager, sessionManager, subscriptionManager, connectHandler, new AllowAllMqttAuthorizer());
+        MqttBrokerEngine engine = new MqttBrokerEngine(processor);
+        brokerHandler = new MqttBrokerChannelHandler(
+                connectHandler, engine, connectionManager, subscriptionManager);
     }
 
     @Test
@@ -38,7 +45,7 @@ class MqttBrokerChannelHandlerTest {
         ByteBuf connAck = channel.readOutbound();
         assertNotNull(connAck);
         assertEquals(MqttMessageType.CONNACK.getType(), (connAck.getByte(0) >> 4) & 0x0F);
-        assertTrue(connAck.readableBytes() >= 4);
+        assertEquals(4, connAck.readableBytes());
         connAck.release();
     }
 

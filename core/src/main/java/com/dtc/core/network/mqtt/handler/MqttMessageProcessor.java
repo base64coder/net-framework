@@ -31,9 +31,12 @@ import com.dtc.core.network.mqtt.message.disconnect.Mqtt5Disconnect;
 import com.dtc.core.network.mqtt.message.auth.Mqtt5Auth;
 import com.dtc.core.network.mqtt.message.mqtt5.Mqtt5ReasonCode;
 import com.dtc.core.network.mqtt.message.mqtt5.Mqtt5Properties;
+import com.dtc.core.network.mqtt.auth.MqttAuthorizer;
 import com.dtc.core.network.mqtt.subscription.MqttSubscriptionManager;
+import com.dtc.core.network.mqtt.subscription.TopicMatcher;
 import com.dtc.core.network.mqtt.session.MqttSession;
 import com.dtc.core.network.mqtt.session.MqttSessionManager;
+import com.dtc.core.network.mqtt.session.MqttConnectionState;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -64,6 +67,7 @@ public class MqttMessageProcessor {
     private final MqttSessionManager sessionManager;
     private final MqttSubscriptionManager subscriptionManager;
     private final MqttConnectHandler connectHandler;
+    private final MqttAuthorizer authorizer;
     
     // 包标识符生成器（简化实现，实际应该使用更复杂的机制）
     private final AtomicInteger packetIdGenerator = new AtomicInteger(1);
@@ -72,11 +76,13 @@ public class MqttMessageProcessor {
     public MqttMessageProcessor(@NotNull MqttConnectionManager connectionManager,
                                 @NotNull MqttSessionManager sessionManager,
                                 @NotNull MqttSubscriptionManager subscriptionManager,
-                                @NotNull MqttConnectHandler connectHandler) {
+                                @NotNull MqttConnectHandler connectHandler,
+                                @NotNull MqttAuthorizer authorizer) {
         this.connectionManager = connectionManager;
         this.sessionManager = sessionManager;
         this.subscriptionManager = subscriptionManager;
         this.connectHandler = connectHandler;
+        this.authorizer = authorizer;
     }
     
     /**
@@ -202,6 +208,21 @@ public class MqttMessageProcessor {
     private MqttMessage handlePublish(@NotNull ChannelHandlerContext ctx, @NotNull Mqtt3Publish publish) {
         String topic = publish.getTopic();
         MqttQoS qos = publish.getQos();
+
+        if (!TopicMatcher.isValidTopicName(topic)) {
+            log.warn("Invalid publish topic: {}", topic);
+            return null;
+        }
+
+        String publisherId = getClientId(ctx);
+        if (publisherId != null && !authorizer.authorizePublish(publisherId, topic)) {
+            log.warn("ACL denied publish client={} topic={}", publisherId, topic);
+            return null;
+        }
+
+        if (qos != MqttQoS.AT_MOST_ONCE) {
+            log.debug("P1 broker routes QoS0 only; deferring QoS{} for {}", qos.getValue(), topic);
+        }
         
         log.debug("Processing PUBLISH: topic={}, qos={}, packetId={}", 
             topic, qos, publish.getPacketIdentifier());
@@ -209,38 +230,44 @@ public class MqttMessageProcessor {
         // 查找订阅者
         var subscriptions = subscriptionManager.findSubscriptions(topic);
         
-        // 路由消息到订阅者（简化实现）
+        // 路由消息到订阅者（P1：QoS0 即时转发）
         for (var subscription : subscriptions) {
             String clientId = subscription.getClientId();
+            if (publisherId != null && publisherId.equals(clientId)) {
+                continue;
+            }
             ChannelHandlerContext clientCtx = connectionManager.getConnection(clientId);
             
             if (clientCtx != null && clientCtx.channel().isActive()) {
-                // 确定实际使用的 QoS（取订阅请求的 QoS 和发布消息的 QoS 的最小值）
                 MqttQoS grantedQos = MqttQoS.min(subscription.getRequestedQos(), qos);
-                
-                // 创建新的 PUBLISH 消息（使用授予的 QoS）
+                if (grantedQos != MqttQoS.AT_MOST_ONCE) {
+                    continue;
+                }
+
                 Mqtt3Publish routedPublish = new Mqtt3Publish(
                     topic,
                     publish.getPayload(),
-                    grantedQos,
+                    MqttQoS.AT_MOST_ONCE,
                     publish.isRetain(),
                     false,
-                    grantedQos.getValue() > 0 ? generatePacketId() : 0
+                    0
                 );
                 
-                // 发送消息到订阅者
                 clientCtx.writeAndFlush(Unpooled.wrappedBuffer(routedPublish.encode()));
             }
         }
         
-        // 根据 QoS 返回确认消息
+        // P1 仅 QoS0；更高 QoS 留待 P2
+        if (qos == MqttQoS.AT_MOST_ONCE) {
+            return null;
+        }
         if (qos == MqttQoS.AT_LEAST_ONCE) {
             return new Mqtt3PubAck(publish.getPacketIdentifier());
         } else if (qos == MqttQoS.EXACTLY_ONCE) {
             return new Mqtt3PubRec(publish.getPacketIdentifier());
         }
         
-        return null; // QoS 0 不需要确认
+        return null;
     }
     
     /**
@@ -512,7 +539,9 @@ public class MqttMessageProcessor {
         String clientId = getClientId(ctx);
         if (clientId != null) {
             log.info("Client {} disconnected", clientId);
+            subscriptionManager.unsubscribeAll(clientId);
             connectionManager.removeConnection(clientId);
+            MqttConnectionState.clear(ctx.channel());
         }
     }
     
@@ -525,7 +554,9 @@ public class MqttMessageProcessor {
             log.info("Client {} disconnected: reasonCode={}, reasonString={}", 
                 clientId, disconnect.getReasonCode(), 
                 disconnect.getProperties().getReasonString());
+            subscriptionManager.unsubscribeAll(clientId);
             connectionManager.removeConnection(clientId);
+            MqttConnectionState.clear(ctx.channel());
         }
     }
     
@@ -542,8 +573,10 @@ public class MqttMessageProcessor {
      */
     @Nullable
     private String getClientId(@NotNull ChannelHandlerContext ctx) {
-        // TODO: 从连接上下文中获取客户端ID
-        // 简化实现：从连接管理器中查找
+        String fromChannel = MqttConnectionState.clientId(ctx);
+        if (fromChannel != null) {
+            return fromChannel;
+        }
         for (String clientId : connectionManager.getActiveClientIds()) {
             if (connectionManager.getConnection(clientId) == ctx) {
                 return clientId;

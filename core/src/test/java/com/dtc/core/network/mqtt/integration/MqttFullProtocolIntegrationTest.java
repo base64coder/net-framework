@@ -36,6 +36,7 @@ import com.dtc.core.network.mqtt.message.ping.Mqtt3PingResp;
 import com.dtc.core.network.mqtt.message.disconnect.Mqtt3Disconnect;
 import com.dtc.core.network.mqtt.message.disconnect.Mqtt5Disconnect;
 import com.dtc.core.network.mqtt.message.auth.Mqtt5Auth;
+import com.dtc.core.network.mqtt.auth.AllowAllMqttAuthorizer;
 import com.dtc.core.network.mqtt.subscription.MqttSubscriptionManager;
 
 import io.netty.buffer.ByteBuf;
@@ -59,7 +60,7 @@ class MqttFullProtocolIntegrationTest {
     
     @BeforeEach
     void setUp() {
-        subscriptionManager = new MqttSubscriptionManager();
+        subscriptionManager = new MqttSubscriptionManager(new AllowAllMqttAuthorizer());
     }
     
     @Test

@@ -10,6 +10,7 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 import com.dtc.core.messaging.custom.CustomFramingClient;
 import com.dtc.core.messaging.mqtt.MqttGatewayClient;
+import com.dtc.core.network.mqtt.message.publish.Mqtt3Publish;
 import com.dtc.core.messaging.udp.UdpGatewayClient;
 import com.dtc.core.messaging.websocket.WebSocketGatewayClient;
 
@@ -64,6 +65,25 @@ class ProtocolGatewayLiveTest {
             client.ping();
             client.publish("game/cmd", "move-north");
             client.publish("game/heartbeat", "1");
+        }
+    }
+
+    @Test
+    @DisplayName("MQTT 1883 双客户端 QoS0 Pub/Sub")
+    void mqttPubSubGateway() throws Exception {
+        int port = Integer.getInteger("mqtt.live.port", 1883);
+        assumeTrue(MqttGatewayClient.isPortOpen(HOST, port),
+                () -> "MQTT broker not listening on " + HOST + ":" + port);
+
+        try (MqttGatewayClient subscriber = new MqttGatewayClient(HOST, port);
+                MqttGatewayClient publisher = new MqttGatewayClient(HOST, port)) {
+            subscriber.connect("live-subscriber");
+            publisher.connect("live-publisher");
+            subscriber.subscribe("game/live/events");
+            publisher.publish("game/live/events", "p1-live");
+            Mqtt3Publish received = subscriber.readPublish();
+            assertNotNull(received);
+            assertTrue(new String(received.getPayload(), java.nio.charset.StandardCharsets.UTF_8).contains("p1-live"));
         }
     }
 

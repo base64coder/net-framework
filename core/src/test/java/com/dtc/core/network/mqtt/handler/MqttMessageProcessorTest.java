@@ -17,6 +17,7 @@ import com.dtc.core.network.mqtt.message.unsuback.Mqtt3UnsubAck;
 import com.dtc.core.network.mqtt.message.ping.Mqtt3PingReq;
 import com.dtc.core.network.mqtt.message.ping.Mqtt3PingResp;
 import com.dtc.core.network.mqtt.message.disconnect.Mqtt3Disconnect;
+import com.dtc.core.network.mqtt.auth.MqttAuthorizer;
 import com.dtc.core.network.mqtt.subscription.MqttSubscriptionManager;
 import com.dtc.core.network.mqtt.session.MqttSessionManager;
 
@@ -53,6 +54,9 @@ class MqttMessageProcessorTest {
     
     @Mock
     private MqttConnectHandler connectHandler;
+
+    @Mock
+    private MqttAuthorizer authorizer;
     
     @Mock
     private ChannelHandlerContext ctx;
@@ -66,8 +70,11 @@ class MqttMessageProcessorTest {
             connectionManager,
             sessionManager,
             subscriptionManager,
-            connectHandler
+            connectHandler,
+            authorizer
         );
+        when(authorizer.authorizePublish(anyString(), anyString())).thenReturn(true);
+        when(authorizer.authorizeSubscribe(anyString(), anyString())).thenReturn(true);
     }
     
     @Test

@@ -24,6 +24,7 @@ import com.dtc.core.messaging.NetworkMessageQueue;
 import com.dtc.core.network.mqtt.MqttConnectionManager;
 import com.dtc.core.network.mqtt.MqttMessageHelper;
 import com.dtc.core.network.mqtt.MqttServer;
+import com.dtc.core.network.mqtt.session.MqttConnectionState;
 import com.dtc.core.statistics.StatisticsAware;
 
 import io.netty.channel.ChannelHandlerContext;
@@ -387,16 +388,16 @@ public class MqttExtension extends StatisticsAware implements ExtensionMain, Pro
     // ========== 辅助方法 ==========
 
     /**
-     * CONNECT / PINGREQ 由 {@link com.dtc.core.network.mqtt.handler.MqttBrokerChannelHandler} 同步处理，不入队。
+     * Broker 已在 EventLoop 同步处理的报文不入 Disruptor（CONNECT/PING/SUB/UNSUB；PUBLISH 仍入队供 @MqttHandler）。
      */
     private static boolean isBrokerControlPacket(@Nullable Object message) {
         if (message instanceof io.netty.buffer.ByteBuf buf && buf.readableBytes() >= 1) {
             int type = (buf.getByte(buf.readerIndex()) >> 4) & 0x0F;
-            return type == 1 || type == 12;
+            return type == 1 || type == 8 || type == 10 || type == 12;
         }
         if (message instanceof byte[] bytes && bytes.length >= 1) {
             int type = (bytes[0] >> 4) & 0x0F;
-            return type == 1 || type == 12;
+            return type == 1 || type == 8 || type == 10 || type == 12;
         }
         return false;
     }
@@ -406,8 +407,10 @@ public class MqttExtension extends StatisticsAware implements ExtensionMain, Pro
      */
     @NotNull
     private NetworkMessageEvent createNetworkMessageEvent(@NotNull ChannelHandlerContext ctx, @NotNull Object message) {
-        // 生成客户端ID
-        String clientId = "client-" + System.currentTimeMillis();
+        String clientId = MqttConnectionState.clientId(ctx);
+        if (clientId == null) {
+            clientId = "client-" + System.currentTimeMillis();
+        }
 
         // 计算消息大小
         int messageSize = 0;

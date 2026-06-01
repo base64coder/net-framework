@@ -51,4 +51,11 @@ class TopicMatcherTest {
         assertFalse(TopicMatcher.isValidTopicName("sport/tennis+"));
         assertFalse(TopicMatcher.isValidTopicName("sport/tennis#"));
     }
+
+    @Test
+    void rejectsReservedDollarFilters() {
+        assertTrue(TopicMatcher.isReservedForServer("$SYS/broker"));
+        assertFalse(TopicMatcher.isClientSubscriptionAllowed("$SYS/broker"));
+        assertTrue(TopicMatcher.isClientSubscriptionAllowed("game/events"));
+    }
 }

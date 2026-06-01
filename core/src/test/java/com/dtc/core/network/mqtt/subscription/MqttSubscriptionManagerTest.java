@@ -1,5 +1,6 @@
 package com.dtc.core.network.mqtt.subscription;
 
+import com.dtc.core.network.mqtt.auth.AllowAllMqttAuthorizer;
 import com.dtc.core.network.mqtt.message.MqttQoS;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -18,7 +19,7 @@ class MqttSubscriptionManagerTest {
     
     @BeforeEach
     void setUp() {
-        subscriptionManager = new MqttSubscriptionManager();
+        subscriptionManager = new MqttSubscriptionManager(new AllowAllMqttAuthorizer());
     }
     
     @Test

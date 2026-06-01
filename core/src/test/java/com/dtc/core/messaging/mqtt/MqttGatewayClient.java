@@ -8,6 +8,7 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 
 import com.dtc.core.network.mqtt.codec.Mqtt3Decoder;
 import com.dtc.core.network.mqtt.message.MqttMessage;
@@ -17,6 +18,8 @@ import com.dtc.core.network.mqtt.message.MqttQoS;
 import com.dtc.core.network.mqtt.message.connect.Mqtt3Connect;
 import com.dtc.core.network.mqtt.message.ping.Mqtt3PingReq;
 import com.dtc.core.network.mqtt.message.publish.Mqtt3Publish;
+import com.dtc.core.network.mqtt.message.subscribe.Mqtt3Subscribe;
+import com.dtc.core.network.mqtt.message.suback.Mqtt3SubAck;
 
 import io.netty.buffer.Unpooled;
 
@@ -47,9 +50,13 @@ public final class MqttGatewayClient implements AutoCloseable {
     }
 
     public void connect() throws IOException {
+        connect("live-test-client");
+    }
+
+    public void connect(String clientId) throws IOException {
         Mqtt3Connect connect = new Mqtt3Connect(
                 MqttProtocolVersion.MQTT_3_1_1,
-                "live-test-client",
+                clientId,
                 60,
                 true,
                 null,
@@ -60,6 +67,35 @@ public final class MqttGatewayClient implements AutoCloseable {
         if (ack == null || ack.getMessageType() != MqttMessageType.CONNACK) {
             throw new IOException("expected CONNACK, got " + ack);
         }
+    }
+
+    public void subscribe(String topic) throws IOException {
+        subscribe(topic, 1);
+    }
+
+    public void subscribe(String topic, int packetId) throws IOException {
+        Mqtt3Subscribe subscribe = new Mqtt3Subscribe(packetId, List.of(
+                new Mqtt3Subscribe.SubscriptionRequest(topic, MqttQoS.AT_MOST_ONCE)));
+        writeFrame(subscribe.encode());
+        MqttMessage ack = readMessage();
+        if (ack == null || ack.getMessageType() != MqttMessageType.SUBACK) {
+            throw new IOException("expected SUBACK, got " + ack);
+        }
+        if (ack instanceof Mqtt3SubAck subAck) {
+            for (MqttQoS qos : subAck.getGrantedQosLevels()) {
+                if (qos == MqttQoS.FAILURE) {
+                    throw new IOException("subscribe failed for " + topic);
+                }
+            }
+        }
+    }
+
+    public Mqtt3Publish readPublish() throws IOException {
+        MqttMessage msg = readMessage();
+        if (msg instanceof Mqtt3Publish publish) {
+            return publish;
+        }
+        throw new IOException("expected PUBLISH, got " + msg);
     }
 
     public void ping() throws IOException {

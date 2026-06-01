@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.dtc.api.annotations.NotNull;
+import com.dtc.core.network.mqtt.MqttConnectionManager;
 import com.dtc.core.network.mqtt.codec.MqttDecoder;
 import com.dtc.core.network.mqtt.message.MqttMessage;
 import com.dtc.core.network.mqtt.message.MqttMessageType;
@@ -12,6 +13,8 @@ import com.dtc.core.network.mqtt.message.connack.Mqtt3ConnAck;
 import com.dtc.core.network.mqtt.message.connack.MqttConnAckReturnCode;
 import com.dtc.core.network.mqtt.message.MqttProtocolVersion;
 import com.dtc.core.network.mqtt.message.ping.Mqtt3PingResp;
+import com.dtc.core.network.mqtt.session.MqttConnectionState;
+import com.dtc.core.network.mqtt.subscription.MqttSubscriptionManager;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -22,8 +25,8 @@ import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
 /**
- * MQTT Broker 热路径 Handler：CONNECT / PINGREQ 在 EventLoop 上同步响应（P0）。
- * 其余报文转发至下游（Disruptor / 业务 Handler）。
+ * MQTT Broker 热路径 Handler：CONNECT/PING/SUB/UNSUB/PUBLISH 路由在 EventLoop 同步完成（P0/P1）。
+ * PUBLISH 在 Broker 路由后仍 fire 至下游 Disruptor 以触发 {@code @MqttHandler}。
  */
 @Singleton
 @ChannelHandler.Sharable
@@ -32,10 +35,19 @@ public class MqttBrokerChannelHandler extends SimpleChannelInboundHandler<ByteBu
     private static final Logger log = LoggerFactory.getLogger(MqttBrokerChannelHandler.class);
 
     private final MqttConnectHandler connectHandler;
+    private final MqttBrokerEngine brokerEngine;
+    private final MqttConnectionManager connectionManager;
+    private final MqttSubscriptionManager subscriptionManager;
 
     @Inject
-    public MqttBrokerChannelHandler(@NotNull MqttConnectHandler connectHandler) {
+    public MqttBrokerChannelHandler(@NotNull MqttConnectHandler connectHandler,
+            @NotNull MqttBrokerEngine brokerEngine,
+            @NotNull MqttConnectionManager connectionManager,
+            @NotNull MqttSubscriptionManager subscriptionManager) {
         this.connectHandler = connectHandler;
+        this.brokerEngine = brokerEngine;
+        this.connectionManager = connectionManager;
+        this.subscriptionManager = subscriptionManager;
     }
 
     @Override
@@ -53,8 +65,30 @@ public class MqttBrokerChannelHandler extends SimpleChannelInboundHandler<ByteBu
             handlePingReq(ctx);
             return;
         }
+        if (messageType == MqttMessageType.SUBSCRIBE.getType()
+                || messageType == MqttMessageType.UNSUBSCRIBE.getType()) {
+            brokerEngine.handle(ctx, frame);
+            return;
+        }
+        if (messageType == MqttMessageType.PUBLISH.getType()) {
+            brokerEngine.routePublish(ctx, frame);
+            ctx.fireChannelRead(frame.retain());
+            return;
+        }
 
         ctx.fireChannelRead(frame.retain());
+    }
+
+    @Override
+    public void channelInactive(@NotNull ChannelHandlerContext ctx) {
+        String clientId = MqttConnectionState.clientId(ctx);
+        if (clientId != null) {
+            subscriptionManager.unsubscribeAll(clientId);
+            connectionManager.removeConnection(clientId);
+            MqttConnectionState.clear(ctx.channel());
+            log.debug("Cleaned up MQTT session for {}", clientId);
+        }
+        ctx.fireChannelInactive();
     }
 
     private void handleConnect(@NotNull ChannelHandlerContext ctx, @NotNull ByteBuf frame) {

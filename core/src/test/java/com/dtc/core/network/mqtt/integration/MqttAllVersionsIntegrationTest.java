@@ -16,6 +16,7 @@ import com.dtc.core.network.mqtt.message.publish.Mqtt3Publish;
 import com.dtc.core.network.mqtt.message.publish.Mqtt5Publish;
 import com.dtc.core.network.mqtt.message.subscribe.Mqtt3Subscribe;
 import com.dtc.core.network.mqtt.message.subscribe.Mqtt5Subscribe;
+import com.dtc.core.network.mqtt.auth.AllowAllMqttAuthorizer;
 import com.dtc.core.network.mqtt.subscription.MqttSubscriptionManager;
 
 import io.netty.buffer.ByteBuf;
@@ -39,7 +40,7 @@ class MqttAllVersionsIntegrationTest {
     
     @BeforeEach
     void setUp() {
-        subscriptionManager = new MqttSubscriptionManager();
+        subscriptionManager = new MqttSubscriptionManager(new AllowAllMqttAuthorizer());
     }
     
     @Test
