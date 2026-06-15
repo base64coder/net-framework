@@ -17,10 +17,12 @@ import com.dtc.core.network.mqtt.message.unsuback.Mqtt3UnsubAck;
 import com.dtc.core.network.mqtt.message.ping.Mqtt3PingReq;
 import com.dtc.core.network.mqtt.message.ping.Mqtt3PingResp;
 import com.dtc.core.network.mqtt.message.disconnect.Mqtt3Disconnect;
+import com.dtc.core.network.mqtt.auth.AllowAllMqttAuthenticator;
 import com.dtc.core.network.mqtt.auth.MqttAuthorizer;
 import com.dtc.core.network.mqtt.inflight.MqttInflightTracker;
 import com.dtc.core.network.mqtt.retain.MqttRetainStore;
 import com.dtc.core.network.mqtt.subscription.MqttSubscriptionManager;
+import com.dtc.core.network.mqtt.session.InMemoryMqttSessionStore;
 import com.dtc.core.network.mqtt.session.MqttSessionManager;
 
 import io.netty.buffer.ByteBuf;
@@ -55,10 +57,9 @@ class MqttMessageProcessorTest {
     private MqttSessionManager sessionManager;
     
     @Mock
-    private MqttConnectHandler connectHandler;
-
-    @Mock
     private MqttAuthorizer authorizer;
+
+    private MqttConnectHandler connectHandler;
     
     @Mock
     private ChannelHandlerContext ctx;
@@ -68,6 +69,13 @@ class MqttMessageProcessorTest {
     @BeforeEach
     void setUp() {
         MockitoAnnotations.openMocks(this);
+        connectHandler = new MqttConnectHandler(
+                connectionManager,
+                sessionManager,
+                new InMemoryMqttSessionStore(),
+                subscriptionManager,
+                new AllowAllMqttAuthenticator(),
+                new MqttKeepAliveMonitor());
         messageProcessor = new MqttMessageProcessor(
             connectionManager,
             sessionManager,

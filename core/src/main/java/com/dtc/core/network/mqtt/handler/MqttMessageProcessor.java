@@ -268,6 +268,14 @@ public class MqttMessageProcessor {
         }
     }
 
+    /**
+     * Broker 侧主动发布（Will 等），复用 P2 路由逻辑。
+     */
+    public void publishBrokerMessage(@NotNull Mqtt3Publish publish, @Nullable String excludeClientId) {
+        retainStore.store(publish);
+        routePublishToSubscribers(publish, excludeClientId);
+    }
+
     private void deliverToSubscriber(
             @NotNull String clientId,
             @NotNull ChannelHandlerContext clientCtx,
@@ -602,30 +610,14 @@ public class MqttMessageProcessor {
      * 处理 DISCONNECT 消息 (MQTT 3.1/3.1.1)
      */
     private void handleDisconnect(@NotNull ChannelHandlerContext ctx, @NotNull Mqtt3Disconnect disconnect) {
-        String clientId = getClientId(ctx);
-        if (clientId != null) {
-            log.info("Client {} disconnected", clientId);
-            subscriptionManager.unsubscribeAll(clientId);
-            inflightTracker.removeClient(clientId);
-            connectionManager.removeConnection(clientId);
-            MqttConnectionState.clear(ctx.channel());
-        }
+        log.debug("DISCONNECT received from {}", getClientId(ctx));
     }
     
     /**
      * 处理 DISCONNECT 消息 (MQTT 5.0)
      */
     private void handleDisconnect(@NotNull ChannelHandlerContext ctx, @NotNull Mqtt5Disconnect disconnect) {
-        String clientId = getClientId(ctx);
-        if (clientId != null) {
-            log.info("Client {} disconnected: reasonCode={}, reasonString={}", 
-                clientId, disconnect.getReasonCode(), 
-                disconnect.getProperties().getReasonString());
-            subscriptionManager.unsubscribeAll(clientId);
-            inflightTracker.removeClient(clientId);
-            connectionManager.removeConnection(clientId);
-            MqttConnectionState.clear(ctx.channel());
-        }
+        log.debug("MQTT 5.0 DISCONNECT received from {}", getClientId(ctx));
     }
     
     /**

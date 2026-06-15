@@ -117,6 +117,16 @@ public class MqttSubscriptionManager {
     }
     
     /**
+     * 恢复持久会话订阅（Clean Session=false 重连）。
+     */
+    public void restoreClientSubscriptions(@NotNull String clientId, @NotNull List<MqttSubscription> subscriptions) {
+        for (MqttSubscription subscription : subscriptions) {
+            subscribe(clientId, subscription.getTopicFilter(), subscription.getRequestedQos());
+        }
+        log.debug("Restored {} subscriptions for client {}", subscriptions.size(), clientId);
+    }
+
+    /**
      * 取消客户端的所有订阅
      * 
      * @param clientId 客户端ID
