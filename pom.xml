@@ -46,6 +46,29 @@
         <jraft.version>1.3.14</jraft.version>
     </properties>
 
+    <!--maven仓库地址-->
+    <repositories>
+        <repository>
+            <id>internal</id>
+            <url>http://11.0.0.122:8894/repository/dtc-maven-group/</url>
+            <snapshots>
+                <enabled>true</enabled>
+                <updatePolicy>always</updatePolicy>
+            </snapshots>
+        </repository>
+    </repositories>
+    <!--maven 部署地址-->
+    <distributionManagement>
+        <repository>
+            <id>internal-releases</id>
+            <url>http://11.0.0.122:8894/repository/dtc-maven-release/</url>
+        </repository>
+        <snapshotRepository>
+            <id>internal-snapshots</id>
+            <url>http://11.0.0.122:8894/repository/dtc-maven-snapshot/</url>
+        </snapshotRepository>
+    </distributionManagement>
+
     <dependencyManagement>
         <dependencies>
             <!-- 内部模块版本管理 -->
