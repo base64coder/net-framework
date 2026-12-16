@@ -21,6 +21,7 @@ import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.channel.socket.DatagramPacket;
 import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
+import io.netty.util.ReferenceCounted;
 
 /**
  * 多协议嵌入式测试共用装配。
@@ -99,7 +100,14 @@ public final class ProtocolTestSupport {
             channel.runPendingTasks();
             Object out = channel.readOutbound();
             if (out instanceof DatagramPacket packet) {
-                return packet.content().toString(StandardCharsets.UTF_8);
+                try {
+                    return packet.content().toString(StandardCharsets.UTF_8);
+                } finally {
+                    packet.release();
+                }
+            }
+            if (out instanceof ReferenceCounted counted) {
+                counted.release();
             }
             return null;
         }
@@ -174,7 +182,11 @@ public final class ProtocolTestSupport {
     public static String readOutboundText(EmbeddedChannel channel) {
         Object out = channel.readOutbound();
         if (out instanceof TextWebSocketFrame frame) {
-            return frame.text();
+            try {
+                return frame.text();
+            } finally {
+                frame.release();
+            }
         }
         if (out instanceof String s) {
             return s;
@@ -192,6 +204,9 @@ public final class ProtocolTestSupport {
             } finally {
                 packet.release();
             }
+        }
+        if (out instanceof ReferenceCounted counted) {
+            counted.release();
         }
         return null;
     }
@@ -216,6 +231,9 @@ public final class ProtocolTestSupport {
             } finally {
                 packet.release();
             }
+        }
+        if (out instanceof ReferenceCounted counted) {
+            counted.release();
         }
         return null;
     }

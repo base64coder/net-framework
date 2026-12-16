@@ -42,11 +42,14 @@ public final class StompOverWebSocketBrokerHandler extends ChannelInboundHandler
                 return;
             }
         } else if (msg instanceof BinaryWebSocketFrame bwf) {
-            String text = bwf.content().toString(StandardCharsets.UTF_8).replace("\r\n", "\n");
-            if (looksLikeStomp(text)) {
-                handleStompPayload(ctx, text);
-                ReferenceCountUtil.release(msg);
-                return;
+            io.netty.buffer.ByteBuf content = bwf.content();
+            if (content.isReadable() && isAsciiStompLeadByte(content.getByte(content.readerIndex()))) {
+                String text = content.toString(StandardCharsets.UTF_8).replace("\r\n", "\n");
+                if (looksLikeStomp(text)) {
+                    handleStompPayload(ctx, text);
+                    ReferenceCountUtil.release(msg);
+                    return;
+                }
             }
         }
         ctx.fireChannelRead(msg);
@@ -55,6 +58,10 @@ public final class StompOverWebSocketBrokerHandler extends ChannelInboundHandler
     @Override
     public void handlerRemoved(@NotNull ChannelHandlerContext ctx) {
         StompBroker.get().disconnect(ctx);
+    }
+
+    private static boolean isAsciiStompLeadByte(byte b) {
+        return (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || b == '\r' || b == '\n';
     }
 
     private static boolean looksLikeStomp(@NotNull String payload) {

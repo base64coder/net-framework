@@ -76,7 +76,9 @@ public class MqttBrokerChannelHandler extends SimpleChannelInboundHandler<ByteBu
             return;
         }
         if (messageType == MqttMessageType.PUBLISH.getType()) {
+            int readerIndex = frame.readerIndex();
             brokerEngine.routePublish(ctx, frame);
+            frame.readerIndex(readerIndex);
             ctx.fireChannelRead(frame.retain());
             return;
         }
@@ -98,7 +100,7 @@ public class MqttBrokerChannelHandler extends SimpleChannelInboundHandler<ByteBu
     }
 
     private void handleConnect(@NotNull ChannelHandlerContext ctx, @NotNull ByteBuf frame) {
-        MqttMessage decoded = MqttDecoder.decode(frame.retain());
+        MqttMessage decoded = MqttDecoder.decode(frame);
         if (decoded instanceof Mqtt3Connect connect) {
             Mqtt3ConnAck connAck = connectHandler.handleConnect(ctx, connect);
             ctx.writeAndFlush(Unpooled.wrappedBuffer(connAck.encode()));

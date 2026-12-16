@@ -36,9 +36,9 @@ public class MqttBrokerEngine {
      */
     public void handle(@NotNull ChannelHandlerContext ctx, @NotNull ByteBuf frame) {
         int readerIndex = frame.readerIndex();
-        MqttMessage decoded = MqttDecoder.decode(frame.retain());
+        MqttMessage decoded = MqttDecoder.decode(frame);
         frame.readerIndex(readerIndex);
-        MqttMessage response = messageProcessor.processMessage(ctx, frame.retain());
+        MqttMessage response = messageProcessor.processMessage(ctx, frame);
         if (response != null) {
             ctx.writeAndFlush(Unpooled.wrappedBuffer(response.encode()));
             if (decoded instanceof Mqtt3Subscribe subscribe && response instanceof Mqtt3SubAck subAck) {
@@ -52,7 +52,9 @@ public class MqttBrokerEngine {
      * 路由 PUBLISH 并回写发布者 QoS 确认（PUBACK/PUBREC）。
      */
     public void routePublish(@NotNull ChannelHandlerContext ctx, @NotNull ByteBuf frame) {
-        MqttMessage response = messageProcessor.processMessage(ctx, frame.retain());
+        int readerIndex = frame.readerIndex();
+        MqttMessage response = messageProcessor.processMessage(ctx, frame);
+        frame.readerIndex(readerIndex);
         if (response != null) {
             ctx.writeAndFlush(Unpooled.wrappedBuffer(response.encode()));
         }

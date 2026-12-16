@@ -48,21 +48,27 @@ public class UdpMessageHandler {
      */
     public void handleMessage(@NotNull NetworkMessageEvent event) {
         log.debug("Processing UDP message: {}", event.getEventId());
-        
+        Object message = event.getMessage();
+
         try {
-            Object message = event.getMessage();
             ChannelHandlerContext ctx = event.getChannelContext();
-            
-            if (message instanceof DatagramPacket) {
-                handleDatagramPacket(ctx, (DatagramPacket) message);
+
+            if (message instanceof DatagramPacket packet) {
+                if (packet.refCnt() > 0) {
+                    handleDatagramPacket(ctx, packet);
+                }
             } else {
-                log.warn("Unexpected message type in UDP handler: {}", 
+                log.warn("Unexpected message type in UDP handler: {}",
                         message != null ? message.getClass().getSimpleName() : "null");
             }
-            
+
         } catch (Exception e) {
             log.error("Error processing UDP message: {}", event.getEventId(), e);
             handleError(event, e);
+        } finally {
+            if (message instanceof io.netty.util.ReferenceCounted rc && rc.refCnt() > 0) {
+                io.netty.util.ReferenceCountUtil.safeRelease(rc);
+            }
         }
     }
 

@@ -3,6 +3,8 @@ package com.dtc.core.bootstrap.ioc;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.dtc.api.spi.GatewayBinaryDispatcher;
+import com.dtc.api.spi.ProtocolPipelineContributor;
 import com.dtc.core.bootstrap.launcher.StartupHook;
 import com.dtc.core.messaging.MessageHandlerRegistry;
 import com.dtc.core.messaging.handler.MessageHandlerInitializer;
@@ -31,7 +33,7 @@ import com.dtc.core.network.mqtt.handler.MqttConnectionLifecycle;
 import com.dtc.core.network.mqtt.handler.MqttKeepAliveMonitor;
 import com.dtc.core.network.mqtt.handler.MqttWillService;
 import com.dtc.core.network.mqtt.subscription.MqttSubscriptionManager;
-import com.dtc.core.network.tcp.GrpcTcpProtocolHandler;
+import com.dtc.core.network.tcp.DefaultTcpProtocolHandler;
 import com.dtc.core.network.tcp.TcpConnectionManager;
 import com.dtc.core.network.tcp.TcpMessageHelper;
 import com.dtc.core.network.tcp.TcpProtocolHandler;
@@ -46,6 +48,7 @@ import com.dtc.core.statistics.StatisticsCollector;
 import com.google.inject.AbstractModule;
 import com.google.inject.Singleton;
 import com.google.inject.multibindings.Multibinder;
+import com.google.inject.multibindings.OptionalBinder;
 
 public class ExtensionDependencyModule extends AbstractModule {
 
@@ -78,7 +81,10 @@ public class ExtensionDependencyModule extends AbstractModule {
         bind(TcpServer.class).in(Singleton.class);
         bind(TcpMessageHelper.class).in(Singleton.class);
         bind(TcpConnectionManager.class).in(Singleton.class);
-        bind(TcpProtocolHandler.class).to(GrpcTcpProtocolHandler.class).in(Singleton.class);
+        bind(TcpProtocolHandler.class).to(DefaultTcpProtocolHandler.class).in(Singleton.class);
+
+        OptionalBinder.newOptionalBinder(binder(), GatewayBinaryDispatcher.class);
+        Multibinder.newSetBinder(binder(), ProtocolPipelineContributor.class);
 
         bind(WebSocketServer.class).in(Singleton.class);
         bind(WebSocketMessageHelper.class).in(Singleton.class);

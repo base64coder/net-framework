@@ -1,112 +1,181 @@
 package com.dtc.core.messaging;
 
-import com.dtc.api.annotations.NotNull;
-import com.dtc.core.queue.DisruptorQueue;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.dtc.api.ChannelAttributes;
+import com.dtc.api.annotations.NotNull;
+import com.dtc.api.annotations.Nullable;
+import com.dtc.core.queue.DisruptorQueue;
+import com.dtc.core.queue.ShardedDisruptorQueue;
+
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.util.Attribute;
+import io.netty.util.ReferenceCounted;
+import io.netty.util.ReferenceCountUtil;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
 /**
- * 网络消息队列
- * 基于DisruptorQueue，负责处理NetworkMessageEvent
- * 
- * @Author Jun Liu
- * @Date 2025.12.15
+ * 网络消息分片保序队列。
+ * <p>内部基于 {@link ShardedDisruptorQueue}，固定按物理连接标识（{@link ChannelAttributes#CLIENT_ID}
+ * → {@code channel.id().asLongText()} → {@link NetworkMessageEvent#getClientId()}）锁定分片路由，
+ * 避免连接认证前后切换路由键引发在途包跨分片乱序；当队列未启动或满载拒绝时立即释放消息持有的堆外内存。
  */
 @Singleton
-public class NetworkMessageQueue extends DisruptorQueue<NetworkMessageEvent> {
+public class NetworkMessageQueue {
 
     private static final Logger log = LoggerFactory.getLogger(NetworkMessageQueue.class);
 
     private final NetworkMessageConsumer messageConsumer;
+    private final ShardedDisruptorQueue<NetworkMessageEvent> shardedQueue;
 
     @Inject
     public NetworkMessageQueue(@NotNull NetworkMessageConsumer messageConsumer) {
-        super(1024 * 1024); // 1M buffer
+        this(messageConsumer, ShardedDisruptorQueue.defaultShardCount(),
+                ShardedDisruptorQueue.DEFAULT_SHARD_BUFFER_SIZE);
+    }
+
+    public NetworkMessageQueue(
+            @NotNull NetworkMessageConsumer messageConsumer,
+            int shardCount,
+            int bufferSizePerShard) {
         this.messageConsumer = messageConsumer;
+        this.shardedQueue = new ShardedDisruptorQueue<>(shardCount, bufferSizePerShard);
         initializeQueue();
     }
 
-    /**
-     * 初始化队列
-     */
     private void initializeQueue() {
         try {
-            // 添加消息消费者
-            addConsumer(messageConsumer);
-            log.info("✅ Network message queue initialized successfully");
+            shardedQueue.addConsumer(messageConsumer);
+            log.info("Network message sharded queue initialized (shards={}, bufferPerShard={})",
+                    shardedQueue.getShardCount(), shardedQueue.getBufferSizePerShard());
         } catch (Exception e) {
-            log.error("❌ Failed to initialize network message queue", e);
+            log.error("Failed to initialize network message queue", e);
             throw new RuntimeException("Failed to initialize network message queue", e);
         }
     }
 
     /**
-     * 启动消息队列
+     * 启动消息队列。
      */
     public void start() {
         try {
-            super.start();
-            log.info("🚀 Network message queue started successfully");
+            shardedQueue.start();
+            log.info("Network message queue started successfully");
         } catch (Exception e) {
-            log.error("❌ Failed to start network message queue", e);
+            log.error("Failed to start network message queue", e);
             throw new RuntimeException("Failed to start network message queue", e);
         }
     }
 
     /**
-     * 停止消息队列
+     * 停止消息队列。
      */
     public void stop() {
         try {
-            super.shutdown();
-            log.info("🛑 Network message queue stopped successfully");
+            shardedQueue.shutdown();
+            log.info("Network message queue stopped successfully");
         } catch (Exception e) {
-            log.error("❌ Failed to stop network message queue", e);
+            log.error("Failed to stop network message queue", e);
         }
     }
 
     /**
-     * 发布网络消息事件
+     * 兼容 {@link DisruptorQueue#shutdown()} 语义。
+     */
+    public void shutdown() {
+        stop();
+    }
+
+    /**
+     * 按连接/用户分片键发布网络消息事件；若队列拒绝或未启动，立即安全释放引用计数对象防堆外内存泄漏。
      */
     public boolean publish(@NotNull NetworkMessageEvent event) {
+        return publish(resolveRoutingKey(event), event);
+    }
+
+    /**
+     * 指定显式分片路由键发布网络消息事件。
+     */
+    public boolean publish(@Nullable String routingKey, @NotNull NetworkMessageEvent event) {
+        boolean success = false;
         try {
-            boolean success = super.publish(event);
+            success = shardedQueue.publish(routingKey, event);
             if (success) {
-                log.debug("🔄 Published network message: {}", event.getEventId());
+                log.debug("Published network message: {} (routingKey={})", event.getEventId(), routingKey);
             } else {
-                log.warn("⚠️  Failed to publish network message: {}", event.getEventId());
+                log.warn("Failed to publish network message: {} (routingKey={})", event.getEventId(), routingKey);
             }
             return success;
         } catch (Exception e) {
-            log.error("❌ Failed to publish network message: {}", event.getEventId(), e);
+            log.error("Failed to publish network message: {}", event.getEventId(), e);
             return false;
+        } finally {
+            if (!success && event != null) {
+                Object msg = event.getMessage();
+                if (msg instanceof ReferenceCounted rc && rc.refCnt() > 0) {
+                    ReferenceCountUtil.safeRelease(rc);
+                }
+            }
         }
     }
 
-    /**
-     * 检查队列是否已启动
-     */
+    @Nullable
+    static String resolveRoutingKey(@NotNull NetworkMessageEvent event) {
+        ChannelHandlerContext ctx = event.getChannelContext();
+        if (ctx != null) {
+            Channel channel = ctx.channel();
+            if (channel != null) {
+                Attribute<String> clientAttr = channel.attr(ChannelAttributes.CLIENT_ID);
+                if (clientAttr != null) {
+                    String chanClientId = clientAttr.get();
+                    if (chanClientId != null && !chanClientId.isEmpty()) {
+                        return chanClientId;
+                    }
+                }
+                io.netty.channel.ChannelId channelId = channel.id();
+                if (channelId != null) {
+                    String longText = channelId.asLongText();
+                    if (longText != null && !longText.isEmpty()) {
+                        return longText;
+                    }
+                }
+            }
+        }
+        String eventClientId = event.getClientId();
+        return (eventClientId != null && !eventClientId.isEmpty()) ? eventClientId : null;
+    }
+
     public boolean isStarted() {
-        return getStatus().isStarted();
+        return shardedQueue.isStarted();
     }
 
-    /**
-     * 获取支持的协议类型
-     */
     @NotNull
-    public java.util.Set<String> getSupportedProtocols() {
-        // 返回所有已注册的协议类型
-        return new java.util.HashSet<>(java.util.Arrays.asList(
-            "HTTP", "HTTPS", "WebSocket", "WS", "WSS", "MQTT", "TCP", "UDP", "Custom"
-        ));
+    public DisruptorQueue.QueueStatus getStatus() {
+        return shardedQueue.getStatus();
     }
 
-    /**
-     * 检查是否支持指定协议
-     */
+    @NotNull
+    public ShardedDisruptorQueue<NetworkMessageEvent> getShardedQueue() {
+        return shardedQueue;
+    }
+
+    public int getShardCount() {
+        return shardedQueue.getShardCount();
+    }
+
+    @NotNull
+    public Set<String> getSupportedProtocols() {
+        return new HashSet<>(Arrays.asList(
+                "HTTP", "HTTPS", "WebSocket", "WS", "WSS", "MQTT", "TCP", "UDP", "Custom"));
+    }
+
     public boolean supportsProtocol(@NotNull String protocolType) {
         return getSupportedProtocols().contains(protocolType);
     }

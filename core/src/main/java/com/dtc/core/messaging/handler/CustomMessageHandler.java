@@ -47,16 +47,18 @@ public class CustomMessageHandler {
      */
     public void handleMessage(@NotNull NetworkMessageEvent event) {
         log.debug("🔍 Processing Custom message: {}", event.getEventId());
+        Object message = event.getMessage();
 
         try {
-            Object message = event.getMessage();
             ChannelHandlerContext ctx = event.getChannelContext();
 
             log.debug("Processing Custom message: {}", message != null ? message.getClass().getSimpleName() : "null");
 
             // 处理不同类型的自定义消息
-            if (message instanceof ByteBuf) {
-                handleByteBufMessage(ctx, (ByteBuf) message);
+            if (message instanceof ByteBuf byteBuf) {
+                if (byteBuf.refCnt() > 0) {
+                    handleByteBufMessage(ctx, byteBuf);
+                }
             } else if (message instanceof byte[]) {
                 handleByteArrayMessage(ctx, (byte[]) message);
             } else if (message instanceof String) {
@@ -69,6 +71,10 @@ public class CustomMessageHandler {
         } catch (Exception e) {
             log.error("❌ Error processing Custom message: {}", event.getEventId(), e);
             handleError(event, e);
+        } finally {
+            if (message instanceof io.netty.util.ReferenceCounted rc && rc.refCnt() > 0) {
+                io.netty.util.ReferenceCountUtil.safeRelease(rc);
+            }
         }
     }
 
@@ -131,9 +137,14 @@ public class CustomMessageHandler {
 
             // 将字节数组转换为ByteBuf处理
             ByteBuf buffer = ctx.alloc().buffer(message.length);
-            buffer.writeBytes(message);
-            handleByteBufMessage(ctx, buffer);
-            buffer.release();
+            try {
+                buffer.writeBytes(message);
+                handleByteBufMessage(ctx, buffer);
+            } finally {
+                if (buffer.refCnt() > 0) {
+                    io.netty.util.ReferenceCountUtil.safeRelease(buffer);
+                }
+            }
 
         } catch (Exception e) {
             log.error("❌ Error processing Custom byte array message", e);

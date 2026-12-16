@@ -1,31 +1,40 @@
 package com.dtc.core.network.netty;
 
+import java.util.Locale;
+import java.util.Map;
+import java.util.ServiceConfigurationError;
+import java.util.ServiceLoader;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import com.dtc.api.ProtocolExtension;
 import com.dtc.api.annotations.NotNull;
 import com.dtc.api.annotations.Nullable;
+import com.dtc.api.spi.ProtocolPipelineContributor;
 import com.dtc.core.network.mqtt.codec.MqttFrameDecoder;
 import com.dtc.core.network.mqtt.handler.MqttBrokerChannelHandler;
 import com.dtc.core.network.netty.codec.CodecFactory;
 import com.dtc.core.network.netty.stomp.StompOverWebSocketBrokerHandler;
+
 import io.netty.channel.ChannelPipeline;
 import io.netty.handler.codec.LengthFieldBasedFrameDecoder;
 import io.netty.handler.codec.LengthFieldPrepender;
 import io.netty.handler.codec.http.HttpObjectAggregator;
+import io.netty.handler.codec.http.HttpServerCodec;
+import io.netty.handler.codec.http.websocketx.WebSocketFrameAggregator;
+import io.netty.handler.codec.http.websocketx.WebSocketServerProtocolConfig;
 import io.netty.handler.codec.http.websocketx.WebSocketServerProtocolHandler;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
-import java.util.Map;
-import java.util.function.BiConsumer;
 
 /**
  * Netty Pipeline 配置器。
- * <p>按协议类型（HTTP、WebSocket、MQTT、TCP、Custom 等）为 Channel 装配编解码与业务 Handler 链。
- *
- * @Author Jun Liu
- * @Date 2025.12.15
+ * <p>支持通过 {@link ProtocolPipelineContributor}（{@link ServiceLoader} + 可选 Guice Multibinder）
+ * 动态注册或覆盖协议管线，同时内置 {@code websocket / mqtt / tcp / customprotocol} 默认兜底。
  */
 @Singleton
 public class PipelineConfigurer {
@@ -35,26 +44,64 @@ public class PipelineConfigurer {
 
     private final CodecFactory codecFactory;
     private final MqttBrokerChannelHandler mqttBrokerChannelHandler;
-    private final Map<String, BiConsumer<ChannelPipeline, ProtocolExtension>> pipelineConfigurers;
+    private final Map<String, BiConsumer<ChannelPipeline, ProtocolExtension>> pipelineConfigurers =
+            new ConcurrentHashMap<>();
 
     @Inject
     public PipelineConfigurer(@NotNull CodecFactory codecFactory,
             @NotNull MqttBrokerChannelHandler mqttBrokerChannelHandler) {
         this.codecFactory = codecFactory;
         this.mqttBrokerChannelHandler = mqttBrokerChannelHandler;
-        this.pipelineConfigurers = initializePipelineConfigurers();
+        initializeBuiltinPipelineConfigurers();
+        loadSpiContributors();
     }
 
     /**
-     * 初始化各协议对应的 Pipeline 配置函数映射。
+     * 可选注入来自 Guice Multibinder 的 {@link ProtocolPipelineContributor} 集合。
      */
-    @NotNull
-    private Map<String, BiConsumer<ChannelPipeline, ProtocolExtension>> initializePipelineConfigurers() {
-        return Map.of(
-                "websocket", this::configureWebSocketPipeline,
-                "mqtt", this::configureMqttPipeline,
-                "tcp", this::configureTcpPipeline,
-                "customprotocol", this::configureCustomPipeline);
+    @com.google.inject.Inject(optional = true)
+    public void setContributors(@NotNull Set<ProtocolPipelineContributor> contributors) {
+        for (ProtocolPipelineContributor contributor : contributors) {
+            registerContributor(contributor);
+        }
+    }
+
+    /**
+     * 动态注册或覆盖指定协议的管线装配器。
+     */
+    public void registerContributor(@NotNull ProtocolPipelineContributor contributor) {
+        String name = contributor.protocolName();
+        if (name == null || name.isBlank()) {
+            log.warn("Ignoring ProtocolPipelineContributor with blank protocolName: {}",
+                    contributor.getClass().getName());
+            return;
+        }
+        String key = name.trim().toLowerCase(Locale.ROOT);
+        pipelineConfigurers.put(key, contributor::configurePipeline);
+        log.info("Registered ProtocolPipelineContributor for '{}': {}",
+                key, contributor.getClass().getName());
+    }
+
+    private void initializeBuiltinPipelineConfigurers() {
+        pipelineConfigurers.put("websocket", this::configureWebSocketPipeline);
+        pipelineConfigurers.put("ws", this::configureWebSocketPipeline);
+        pipelineConfigurers.put("wss", this::configureWebSocketPipeline);
+        pipelineConfigurers.put("mqtt", this::configureMqttPipeline);
+        pipelineConfigurers.put("tcp", this::configureTcpPipeline);
+        pipelineConfigurers.put("customprotocol", this::configureCustomPipeline);
+        pipelineConfigurers.put("custom", this::configureCustomPipeline);
+    }
+
+    private void loadSpiContributors() {
+        try {
+            ServiceLoader<ProtocolPipelineContributor> loader =
+                    ServiceLoader.load(ProtocolPipelineContributor.class);
+            for (ProtocolPipelineContributor contributor : loader) {
+                registerContributor(contributor);
+            }
+        } catch (ServiceConfigurationError | Exception e) {
+            log.warn("Failed to load ProtocolPipelineContributor via ServiceLoader, continuing with built-ins", e);
+        }
     }
 
     /**
@@ -66,7 +113,7 @@ public class PipelineConfigurer {
             return;
         }
 
-        String protocolName = extension.getProtocolName().toLowerCase();
+        String protocolName = extension.getProtocolName().toLowerCase(Locale.ROOT);
         BiConsumer<ChannelPipeline, ProtocolExtension> configurer = pipelineConfigurers.get(protocolName);
 
         if (configurer != null) {
@@ -79,14 +126,20 @@ public class PipelineConfigurer {
     }
 
     /**
-     * 配置 WebSocket Pipeline。
+     * 配置 WebSocket Pipeline：同时兼容无子协议原生二进制/文本 WebSocket 客户端、自定义子协议（通配 {@code *}）及 STOMP 子协议。
      */
     private void configureWebSocketPipeline(@NotNull ChannelPipeline pipeline, @NotNull ProtocolExtension extension) {
-        pipeline.addLast("httpCodec", new io.netty.handler.codec.http.HttpServerCodec());
+        pipeline.addLast("httpCodec", new HttpServerCodec());
         pipeline.addLast("aggregator", new HttpObjectAggregator(65536));
-        // 协商 STOMP 子协议（与 stomp.js / Spring 客户端一致），并在帧层提供简易 broker（topic / 前缀订阅）
-        pipeline.addLast("websocketHandler", new WebSocketServerProtocolHandler("/",
-                "v12.stomp,v11.stomp,v10.stomp", false, 65536));
+        WebSocketServerProtocolConfig wsConfig = WebSocketServerProtocolConfig.newBuilder()
+                .websocketPath("/")
+                .subprotocols("v12.stomp,v11.stomp,v10.stomp,*")
+                .checkStartsWith(true)
+                .allowExtensions(true)
+                .maxFramePayloadLength(65536)
+                .build();
+        pipeline.addLast("websocketHandler", new WebSocketServerProtocolHandler(wsConfig));
+        pipeline.addLast("wsFrameAggregator", new WebSocketFrameAggregator(65536));
         pipeline.addLast("stompOverWs", new StompOverWebSocketBrokerHandler());
     }
 
@@ -120,7 +173,7 @@ public class PipelineConfigurer {
     private void configureDefaultPipeline(@NotNull ChannelPipeline pipeline, @Nullable ProtocolExtension extension) {
         addFrameCodecs(pipeline);
         if (extension != null) {
-            addProtocolCodecs(pipeline, extension.getProtocolName().toLowerCase());
+            addProtocolCodecs(pipeline, extension.getProtocolName().toLowerCase(Locale.ROOT));
         } else {
             addProtocolCodecs(pipeline, "simple");
         }

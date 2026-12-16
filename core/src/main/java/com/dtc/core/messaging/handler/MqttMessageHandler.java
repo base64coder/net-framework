@@ -49,26 +49,32 @@ public class MqttMessageHandler {
      */
     public void handleMessage(@NotNull NetworkMessageEvent event) {
         log.debug("🔍 Processing MQTT message: {}", event.getEventId());
-        
+        Object message = event.getMessage();
+
         try {
-            Object message = event.getMessage();
             ChannelHandlerContext ctx = event.getChannelContext();
-            
+
             log.debug("Processing MQTT message: {}", message != null ? message.getClass().getSimpleName() : "null");
-            
+
             // 处理不同类型的MQTT消息
-            if (message instanceof ByteBuf) {
-                handleByteBufMessage(ctx, (ByteBuf) message);
+            if (message instanceof ByteBuf byteBuf) {
+                if (byteBuf.refCnt() > 0) {
+                    handleByteBufMessage(ctx, byteBuf);
+                }
             } else if (message instanceof byte[]) {
                 handleByteArrayMessage(ctx, (byte[]) message);
             } else {
-                log.warn("⚠️  Unexpected message type in MQTT handler: {}", 
+                log.warn("⚠️  Unexpected message type in MQTT handler: {}",
                         message != null ? message.getClass().getSimpleName() : "null");
             }
-            
+
         } catch (Exception e) {
             log.error("❌ Error processing MQTT message: {}", event.getEventId(), e);
             handleError(event, e);
+        } finally {
+            if (message instanceof io.netty.util.ReferenceCounted rc && rc.refCnt() > 0) {
+                io.netty.util.ReferenceCountUtil.safeRelease(rc);
+            }
         }
     }
 
@@ -141,9 +147,14 @@ public class MqttMessageHandler {
             
             // 将字节数组转换为ByteBuf处理
             ByteBuf buffer = ctx.alloc().buffer(message.length);
-            buffer.writeBytes(message);
-            handleByteBufMessage(ctx, buffer);
-            buffer.release();
+            try {
+                buffer.writeBytes(message);
+                handleByteBufMessage(ctx, buffer);
+            } finally {
+                if (buffer.refCnt() > 0) {
+                    io.netty.util.ReferenceCountUtil.safeRelease(buffer);
+                }
+            }
             
         } catch (Exception e) {
             log.error("❌ Error processing MQTT byte array message", e);
@@ -156,7 +167,7 @@ public class MqttMessageHandler {
     private void handleConnectMessage(@NotNull ChannelHandlerContext ctx, @NotNull ByteBuf message) {
         log.debug("Processing MQTT CONNECT message");
         com.dtc.core.network.mqtt.message.MqttMessage mqttMessage =
-                com.dtc.core.network.mqtt.codec.Mqtt3Decoder.decode(message.retain());
+                com.dtc.core.network.mqtt.codec.Mqtt3Decoder.decode(message);
         if (mqttMessage instanceof com.dtc.core.network.mqtt.message.connect.Mqtt3Connect connect) {
             log.info("Decoded CONNECT message: {}", connect.getClientIdentifier());
             Mqtt3ConnAck connAck = new Mqtt3ConnAck(
@@ -181,7 +192,7 @@ public class MqttMessageHandler {
 
         try {
             com.dtc.core.network.mqtt.message.MqttMessage decoded =
-                    com.dtc.core.network.mqtt.codec.Mqtt3Decoder.decode(message.retain());
+                    com.dtc.core.network.mqtt.codec.Mqtt3Decoder.decode(message);
             if (decoded instanceof Mqtt3Publish publish) {
                 String topic = publish.getTopic();
                 String payload = new String(publish.getPayload(), java.nio.charset.StandardCharsets.UTF_8);

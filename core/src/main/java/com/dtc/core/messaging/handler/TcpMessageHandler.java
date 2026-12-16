@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 
 import com.dtc.api.annotations.NotNull;
 import com.dtc.api.annotations.Nullable;
+import com.dtc.api.spi.GatewayBinaryDispatcher;
 import com.dtc.core.messaging.MessageHandlerRegistry;
 import com.dtc.core.messaging.NetworkMessageEvent;
 import com.dtc.core.network.RequestEntity;
@@ -24,18 +25,26 @@ import com.dtc.core.network.tcp.TcpFraming;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.util.ReferenceCounted;
+import io.netty.util.ReferenceCountUtil;
 
 /**
  * TCP 消息处理器：应用层帧为 [类型][数据]，长度域由 Netty Pipeline 处理。
+ * <p>支持 {@code 0x10 / 0x11} 二进制游戏网关帧经 {@link GatewayBinaryDispatcher} 快路径分流，
+ * 并在 {@code finally} 中严格闭环释放入站 {@link ByteBuf}。
  */
 @Singleton
 public class TcpMessageHandler {
 
     private static final Logger log = LoggerFactory.getLogger(TcpMessageHandler.class);
 
+    public static final byte TYPE_GAME_BINARY_REQ = 0x10;
+    public static final byte TYPE_GAME_BINARY_PUSH = 0x11;
+
     private final MessageHandlerRegistry messageHandlerRegistry;
     private final NetworkMessageExceptionSupport exceptionSupport;
     private final ResponseEnvelopeSupport responseEnvelopeSupport;
+    private volatile @Nullable GatewayBinaryDispatcher binaryDispatcher;
 
     @Inject
     public TcpMessageHandler(
@@ -47,24 +56,36 @@ public class TcpMessageHandler {
         this.responseEnvelopeSupport = responseEnvelopeSupport;
     }
 
+    @com.google.inject.Inject(optional = true)
+    public void setBinaryDispatcher(@Nullable GatewayBinaryDispatcher binaryDispatcher) {
+        this.binaryDispatcher = binaryDispatcher;
+    }
+
+    @Nullable
+    public GatewayBinaryDispatcher getBinaryDispatcher() {
+        return binaryDispatcher;
+    }
+
     public void handleMessage(@NotNull NetworkMessageEvent event) {
         log.debug("Processing TCP message: {}", event.getEventId());
+        Object message = event.getMessage();
         try {
-            Object message = event.getMessage();
             ChannelHandlerContext ctx = event.getChannelContext();
             if (ctx == null) {
                 log.warn("TCP event missing channel context: {}", event.getEventId());
                 return;
             }
             if (message instanceof ByteBuf byteBuf) {
-                handlePayload(ctx, byteBuf, event);
+                if (byteBuf.refCnt() > 0) {
+                    handlePayload(ctx, byteBuf, event);
+                }
             } else if (message instanceof byte[] bytes) {
                 ByteBuf buffer = ctx.alloc().buffer(bytes.length);
                 try {
                     buffer.writeBytes(bytes);
                     handlePayload(ctx, buffer, event);
                 } finally {
-                    buffer.release();
+                    releaseQuietly(buffer);
                 }
             } else {
                 log.warn("Unexpected message type in TCP handler: {}",
@@ -73,6 +94,10 @@ public class TcpMessageHandler {
         } catch (Exception e) {
             log.error("Error processing TCP message: {}", event.getEventId(), e);
             handleError(event, e);
+        } finally {
+            if (message instanceof ByteBuf byteBuf) {
+                releaseQuietly(byteBuf);
+            }
         }
     }
 
@@ -85,6 +110,13 @@ public class TcpMessageHandler {
             if (payload.readableBytes() < 1) {
                 log.warn("TCP payload too short: {} bytes", payload.readableBytes());
                 return;
+            }
+            byte leadByte = payload.getByte(payload.readerIndex());
+            if (leadByte == TYPE_GAME_BINARY_REQ || leadByte == TYPE_GAME_BINARY_PUSH) {
+                GatewayBinaryDispatcher dispatcher = this.binaryDispatcher;
+                if (dispatcher != null && dispatcher.tryDispatch(ctx, "TCP", payload)) {
+                    return;
+                }
             }
             processTcpMessage(ctx, payload, event);
         } catch (Exception e) {
@@ -265,6 +297,12 @@ public class TcpMessageHandler {
         ChannelHandlerContext ctx = event.getChannelContext();
         if (ctx != null && ctx.channel().isActive()) {
             sendErrorResponse(ctx, error);
+        }
+    }
+
+    private static void releaseQuietly(@Nullable Object resource) {
+        if (resource instanceof ReferenceCounted rc && rc.refCnt() > 0) {
+            ReferenceCountUtil.safeRelease(rc);
         }
     }
 }

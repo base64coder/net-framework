@@ -43,7 +43,7 @@ public class IoCContainerFactory {
             modules.add(new SerializationModule());
             modules.add(new QueueModule());
             modules.add(new CodecModule());
-            modules.add(new WebModule());
+            modules.add(new ProtocolMessagingModule());
 
             ServiceLoader.load(ModuleProvider.class).forEach(provider -> {
                 log.info("Loading Guice modules from provider: {}", provider.getClass().getName());

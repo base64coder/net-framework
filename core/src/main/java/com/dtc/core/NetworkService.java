@@ -77,17 +77,19 @@ public class NetworkService {
 
         log.info("Starting Network Service...");
 
-        return extensionBootstrap.startExtensionSystem().thenCompose(v -> networkLauncher.startServer()).thenRun(() -> {
-            started = true;
-
-            // 启动消息队列
+        return extensionBootstrap.startExtensionSystem().thenCompose(v -> {
+            // 在绑定监听端口前先行启动消息队列，防止端口刚开放时首包因队列未就绪被拒
             messageQueue.start();
+            return networkLauncher.startServer();
+        }).thenRun(() -> {
+            started = true;
 
             // 启动状态显示器
             statusDisplay.startStatusDisplay();
 
             log.info("🎉 Network Service 启动成功！消息处理系统已就绪");
         }).exceptionally(throwable -> {
+            messageQueue.stop();
             log.error("❌ Network Service 启动失败", throwable);
             throw new RuntimeException("Failed to start Network Service", throwable);
         });
