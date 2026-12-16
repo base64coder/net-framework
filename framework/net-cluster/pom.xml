@@ -11,13 +11,13 @@
 
     <artifactId>net-cluster</artifactId>
     <packaging>pom</packaging>
-    <description>分布式集群核心模块，包含Raft、RPC、服务发现等</description>
+    <description>分布式集群核心模块，包含gRPC双向流、服务发现、负载均衡等</description>
 
     <modules>
         <module>cluster-common</module>
         <module>cluster-loadbalance</module>
+        <module>cluster-discovery</module>
         <module>cluster-rpc</module>
-        <module>cluster-raft</module>
     </modules>
 
     <dependencyManagement>
@@ -34,12 +34,12 @@
             </dependency>
             <dependency>
                 <groupId>com.dtc</groupId>
-                <artifactId>cluster-rpc</artifactId>
+                <artifactId>cluster-discovery</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.dtc</groupId>
-                <artifactId>cluster-raft</artifactId>
+                <artifactId>cluster-rpc</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>

@@ -82,7 +82,12 @@ public class RpcSerializer {
         }
         
         // 普通对象使用 JSON
-        return serializeAsJson(new Object[]{obj});
+        try {
+            return objectMapper.writeValueAsBytes(obj);
+        } catch (Exception e) {
+            log.error("Failed to serialize single object to JSON", e);
+            throw new IOException("JSON single object serialization failed", e);
+        }
     }
     
     /**

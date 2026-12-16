@@ -8,8 +8,9 @@ import java.util.List;
 /**
  * 负载均衡策略接口
  */
+@FunctionalInterface
 public interface LoadBalancer {
-    
+
     /**
      * 选择服务实例
      *
@@ -18,5 +19,24 @@ public interface LoadBalancer {
      * @return 选择的服务实例，如果没有可用实例则返回 null
      */
     ServiceInstance select(List<ServiceInstance> instances, RpcRequest request);
-}
 
+    /**
+     * 无请求上下文选择服务实例
+     */
+    default ServiceInstance select(List<ServiceInstance> instances) {
+        return select(instances, (RpcRequest) null);
+    }
+
+    /**
+     * 按路由键（如 uid / roomId）选择服务实例
+     */
+    default ServiceInstance select(List<ServiceInstance> instances, String routingKey) {
+        if (routingKey == null || routingKey.isEmpty()) {
+            return select(instances, (RpcRequest) null);
+        }
+        RpcRequest request = RpcRequest.newBuilder()
+                .putAttachments("routingKey", routingKey)
+                .build();
+        return select(instances, request);
+    }
+}
