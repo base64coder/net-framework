@@ -7,7 +7,7 @@
  * 3. GUICE_AOP_INTERCEPTOR (ERROR)：禁止在主源码中使用 Guice bindInterceptor / aopalliance（零代理热路径）
  * 4. NETTY_EVENTLOOP_SLEEP (WARN)：Netty ChannelHandler / Decoder 内调用 Thread.sleep 阻塞 IO 线程风险
  * 5. TCP_DOUBLE_LENGTH_READ (WARN)：TcpMessageHandler 内二次 getInt(0) 拆长度（Pipeline 已由 LengthFieldBasedFrameDecoder 剥离）
- * 6. REVERSE_MODULE_DEPENDENCY (ERROR)：core / net-api / net-annotations 的 pom.xml 反向依赖 extensions/*
+ * 6. REVERSE_MODULE_DEPENDENCY (ERROR)：core / net-api / net-annotations / net-gateway / net-cluster 反向依赖 extensions/* 或 samples，或 extensions/* 反向依赖 samples
  * 7. PROTO_LEGACY_GENERATED (ERROR)：pom.xml 将 protobuf 插件设为 @generated=true 重新引入 javax.annotation
  * 8. LEGACY_EXTENSION_XML (ERROR)：extensions/* 下新建或写入已废弃的 extension.xml（统一使用 extension.yml）
  *
@@ -146,28 +146,63 @@ export function checkJava(filePath, text) {
     }
   }
 
-  return out;
-}
-
-// ---------------------------------------------------------------- Maven POM 与扩展配置检查
-
-const CORE_OR_API_POM_RE =
-  /(?:^|\/)(?:core|framework\/net-api|framework\/net-annotations)\/pom\.xml$/i;
-
-export function checkPomXml(filePath, text) {
-  const out = [];
-  const norm = filePath.replace(/\\/g, "/");
-
-  if (CORE_OR_API_POM_RE.test(norm)) {
+  // 6. 底层核心/框架模块 Java 源码禁止反向 import extensions/* 或 samples 包（GEMINI.md §2：单向依赖）
+  if (
+    !isTest &&
+    /\/(?:core|framework\/(?:net-api|net-annotations|net-gateway|net-cluster(?:\/[^/]+)?))\/src\/main\/java\//i.test(
+      norm
+    )
+  ) {
     for (const m of text.matchAll(
-      /<artifactId>\s*((?:tcp|mqtt|websocket|udp|custom)-extension)\s*<\/artifactId>/g
+      /^\s*import\s+(com\.dtc\.(?:tcp|ws|mqtt|udp|custom|samples)\.[A-Za-z0-9_.*]+)\s*;/gm
     )) {
       out.push(
         new Finding(
           ERROR,
           "REVERSE_MODULE_DEPENDENCY",
           lineOf(text, m.index),
-          `底层模块反向依赖 ${m[1]}：违反单向分层约束（只允许 extensions/* 依赖 net-api 与 core）`
+          `底层模块源码反向引入 ${m[1]}：core / framework/* 严禁反向依赖 extensions/* 或 samples`
+        )
+      );
+    }
+  }
+
+  return out;
+}
+
+// ---------------------------------------------------------------- Maven POM 与扩展配置检查
+
+const LOWER_LAYER_POM_RE =
+  /(?:^|\/)(?:core|framework\/(?:net-api|net-annotations|net-gateway|net-cluster(?:\/[^/]+)?))\/pom\.xml$/i;
+const EXTENSION_POM_RE = /(?:^|\/)extensions\/(?:[^/]+\/)?pom\.xml$/i;
+
+export function checkPomXml(filePath, text) {
+  const out = [];
+  const norm = filePath.replace(/\\/g, "/");
+
+  if (LOWER_LAYER_POM_RE.test(norm)) {
+    for (const m of text.matchAll(
+      /<artifactId>\s*((?:tcp|mqtt|websocket|udp|custom)-extension|samples(?:-[a-z0-9-]+)?|net-samples)\s*<\/artifactId>/gi
+    )) {
+      out.push(
+        new Finding(
+          ERROR,
+          "REVERSE_MODULE_DEPENDENCY",
+          lineOf(text, m.index),
+          `底层模块反向依赖 ${m[1]}：违反单向分层约束（core / framework/* 严禁依赖 extensions/* 或 samples）`
+        )
+      );
+    }
+  } else if (EXTENSION_POM_RE.test(norm)) {
+    for (const m of text.matchAll(
+      /<artifactId>\s*(samples(?:-[a-z0-9-]+)?|net-samples)\s*<\/artifactId>/gi
+    )) {
+      out.push(
+        new Finding(
+          ERROR,
+          "REVERSE_MODULE_DEPENDENCY",
+          lineOf(text, m.index),
+          `生产扩展模块反向依赖 ${m[1]}：extensions/* 严禁反向依赖 samples 示例模块`
         )
       );
     }

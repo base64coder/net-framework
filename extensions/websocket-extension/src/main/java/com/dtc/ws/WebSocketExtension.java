@@ -7,6 +7,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.dtc.api.ChannelAttributes;
 import com.dtc.api.ExtensionMain;
 import com.dtc.api.MessageHandler;
 import com.dtc.api.ProtocolExtension;
@@ -30,6 +31,8 @@ import com.dtc.core.statistics.StatisticsAware;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
 import io.netty.handler.codec.http.websocketx.WebSocketFrame;
+import io.netty.util.ReferenceCounted;
+import io.netty.util.ReferenceCountUtil;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
@@ -124,11 +127,10 @@ public class WebSocketExtension extends StatisticsAware implements ExtensionMain
     public void onConnect(@NotNull ChannelHandlerContext ctx, @NotNull String clientId) {
         log.info("WebSocket client connected: {} from {}", clientId, ctx.channel().remoteAddress());
 
+        ctx.channel().attr(ChannelAttributes.CLIENT_ID).setIfAbsent(clientId);
+
         // 保存活跃连接到连接映射
         activeConnections.put(clientId, ctx);
-
-        // 处理 WebSocket 连接
-        // 这里可以根据需要添加 WebSocket 握手后的连接处理逻辑
     }
 
     @Override
@@ -146,21 +148,20 @@ public class WebSocketExtension extends StatisticsAware implements ExtensionMain
     public void onMessage(@NotNull ChannelHandlerContext ctx, @NotNull Object message) {
         log.debug("WebSocket message received from client: {}", ctx.channel().remoteAddress());
 
+        boolean handedToQueue = false;
         try {
             // 处理 WebSocket 消息 - 通过 Disruptor 异步处理
-            if (message instanceof WebSocketFrame) {
-                WebSocketFrame webSocketFrame = (WebSocketFrame) message;
-
+            if (message instanceof WebSocketFrame webSocketFrame) {
                 // 创建网络消息事件
                 NetworkMessageEvent event = createNetworkMessageEvent(ctx, webSocketFrame);
 
-                // 发布到 Disruptor 队列进行异步处理
+                // 发布到 Disruptor 队列进行异步处理（publish 返回 false 时队列内部已释放 message）
+                handedToQueue = true;
                 boolean published = messageQueue.publish(event);
                 if (published) {
                     log.debug("WebSocket message published to Disruptor queue: {}", event.getEventId());
                 } else {
                     log.error("Failed to publish WebSocket message to Disruptor queue");
-                    // 如果发布失败，发送错误响应
                     sendErrorResponse(ctx, "Service temporarily unavailable");
                 }
             } else {
@@ -170,6 +171,10 @@ public class WebSocketExtension extends StatisticsAware implements ExtensionMain
         } catch (Exception e) {
             log.error("Error handling WebSocket message from client: {}", ctx.channel().remoteAddress(), e);
             sendErrorResponse(ctx, "Internal server error");
+        } finally {
+            if (!handedToQueue && message instanceof ReferenceCounted rc && rc.refCnt() > 0) {
+                ReferenceCountUtil.safeRelease(rc);
+            }
         }
     }
 
@@ -490,18 +495,24 @@ public class WebSocketExtension extends StatisticsAware implements ExtensionMain
     @NotNull
     private NetworkMessageEvent createNetworkMessageEvent(@NotNull ChannelHandlerContext ctx,
             @NotNull WebSocketFrame webSocketFrame) {
-        // 生成客户端ID
-        String clientId = "client-" + System.currentTimeMillis();
+        String clientId = ctx.channel().attr(ChannelAttributes.CLIENT_ID).get();
+        if (clientId == null || clientId.isBlank()) {
+            clientId = ctx.channel().id().asShortText();
+        }
 
         // 计算消息大小
         int messageSize = webSocketFrame.content() != null ? webSocketFrame.content().readableBytes() : 0;
+
+        String remoteAddress = ctx.channel().remoteAddress() != null
+                ? ctx.channel().remoteAddress().toString()
+                : "unknown";
 
         return NetworkMessageEvent.builder()
                 .protocolType("websocket")
                 .clientId(clientId)
                 .message(webSocketFrame)
                 .channelContext(ctx)
-                .sourceAddress(ctx.channel().remoteAddress().toString())
+                .sourceAddress(remoteAddress)
                 .messageSize(messageSize)
                 .messageType("WEBSOCKET_FRAME")
                 .isRequest(true)

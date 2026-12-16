@@ -6,6 +6,7 @@ import java.nio.file.Paths;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.dtc.api.ChannelAttributes;
 import com.dtc.api.ExtensionMain;
 import com.dtc.api.MessageHandler;
 import com.dtc.api.ProtocolExtension;
@@ -28,6 +29,8 @@ import com.dtc.core.network.mqtt.session.MqttConnectionState;
 import com.dtc.core.statistics.StatisticsAware;
 
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.util.ReferenceCounted;
+import io.netty.util.ReferenceCountUtil;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
@@ -137,6 +140,7 @@ public class MqttExtension extends StatisticsAware implements ExtensionMain, Pro
     public void onMessage(@NotNull ChannelHandlerContext ctx, @NotNull Object message) {
         log.debug("MQTT message received from client: {}", ctx.channel().remoteAddress());
 
+        boolean handedToQueue = false;
         try {
             if (isBrokerControlPacket(message)) {
                 log.trace("Skipping Disruptor for broker-handled control packet");
@@ -148,7 +152,8 @@ public class MqttExtension extends StatisticsAware implements ExtensionMain, Pro
                 // 创建网络消息事件
                 NetworkMessageEvent event = createNetworkMessageEvent(ctx, message);
 
-                // 发布到 Disruptor 队列进行异步处理
+                // 发布到 Disruptor 队列进行异步处理（publish 返回 false 时队列内部已释放 message）
+                handedToQueue = true;
                 boolean published = messageQueue.publish(event);
                 if (published) {
                     log.debug("MQTT message published to Disruptor queue: {}", event.getEventId());
@@ -163,6 +168,10 @@ public class MqttExtension extends StatisticsAware implements ExtensionMain, Pro
         } catch (Exception e) {
             log.error("Error handling MQTT message from client: {}", ctx.channel().remoteAddress(), e);
             sendErrorResponse(ctx, "Internal server error");
+        } finally {
+            if (!handedToQueue && message instanceof ReferenceCounted rc && rc.refCnt() > 0) {
+                ReferenceCountUtil.safeRelease(rc);
+            }
         }
     }
 
@@ -410,8 +419,11 @@ public class MqttExtension extends StatisticsAware implements ExtensionMain, Pro
     @NotNull
     private NetworkMessageEvent createNetworkMessageEvent(@NotNull ChannelHandlerContext ctx, @NotNull Object message) {
         String clientId = MqttConnectionState.clientId(ctx);
-        if (clientId == null) {
-            clientId = "client-" + System.currentTimeMillis();
+        if (clientId == null || clientId.isBlank()) {
+            clientId = ctx.channel().attr(ChannelAttributes.CLIENT_ID).get();
+        }
+        if (clientId == null || clientId.isBlank()) {
+            clientId = ctx.channel().id().asShortText();
         }
 
         // 计算消息大小
@@ -422,12 +434,16 @@ public class MqttExtension extends StatisticsAware implements ExtensionMain, Pro
             messageSize = ((byte[]) message).length;
         }
 
+        String remoteAddress = ctx.channel().remoteAddress() != null
+                ? ctx.channel().remoteAddress().toString()
+                : "unknown";
+
         return NetworkMessageEvent.builder()
                 .protocolType("mqtt")
                 .clientId(clientId)
                 .message(message)
                 .channelContext(ctx)
-                .sourceAddress(ctx.channel().remoteAddress().toString())
+                .sourceAddress(remoteAddress)
                 .messageSize(messageSize)
                 .messageType("MQTT_MESSAGE")
                 .isRequest(true)

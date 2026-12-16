@@ -48,17 +48,19 @@ description: "net-framework 代码审查与编码防呆规范：Netty 内存与�
 ### 2.4 Guice 组装、模块分层与 YAML 配置（HIGH）
 
 - [ ] **严守框架纯净性**：未引入 `org.springframework.*`、`com.baomidou.*`、Guice `bindInterceptor` 或 `org.aopalliance.*`；IoC 注解统一使用 `jakarta.inject.*` 与 `jakarta.annotation.*`（无 `javax.inject.*`）。
-- [ ] **严格单向依赖**：`framework/net-annotations`、`framework/net-api`、`core` 的 `pom.xml` 与源码未反向引用任何 `extensions/*` 模块；跨模块装配通过 `ModuleProvider` SPI 或显式 Guice `Module` 完成。
+- [ ] **严格单向依赖**：`framework/net-annotations`、`framework/net-api`、`framework/net-gateway`、`framework/net-cluster`、`core` 的 `pom.xml` 与源码未反向引用任何 `extensions/*` 或 `samples` 模块（`extensions/*` 亦不得反向引用 `samples`）；跨模块装配通过 `ModuleProvider` / Java `ServiceLoader` SPI 或显式 Guice `Module` 完成，生产扩展 POM 不使用 `maven-shade-plugin` 重复打包 `core`/`net-api`。
 - [ ] **配置格式与解析安全**：仅使用 `.yml` / `.yaml`（扩展描述为 `extension.yml`，禁止 `extension.xml`）；YAML 展平与绑定对 `null` 列表元素空安全，最外层不静默吞异常返回空 Map；环境变量键名转换统一复用 `ConfigurationService.toEnvironmentVariableName()`；同一 YAML 文档无重复顶层 key，多文档分段前有 `---`。
 
-### 2.5 集群与 Raft（`framework/net-cluster`，HIGH）
+### 2.5 集群发现、会话目录与 gRPC 双向流（`framework/net-cluster` & `framework/net-gateway`，HIGH）
 
-- [ ] **Raft 状态机确定性**：SOFAJRaft `StateMachine` 的 `onApply` 逻辑确定、幂等，不在 Raft 核心回调线程做不可控外部阻塞；RPC 序列化器（`cluster-rpc`）前后兼容。
+- [ ] **gRPC 双向流生命周期与背压**：`cluster-rpc` 长连接 `StreamObserver` 在对端断连、异常 `onError` 或网关停机时可靠清理半开流并触发指数退避重连，不在 Netty EventLoop 线程同步阻塞等待远端 RPC 响应。
+- [ ] **Nacos 服务发现与 Lettuce Redis 会话目录一致性**：`cluster-discovery` 实例上下线监听对空列表与瞬时抖动有降级保护；Lettuce Redis 玩家跨网关会话路由项具备明确 TTL 续期与断连精确比对清理（防后连新会话被旧连接断连事件误删）。
+- [ ] **边缘 OIDC 验签与 Opcode ABAC 零阻塞**：`net-gateway` JWKS 公钥缓存刷新走异步后台或本地缓存命中，不在消息热路径发起同步 HTTP 拉取；未授权 `(moduleId, cmdId)` 在网关边缘即刻拦截。
 
 ### 2.6 测试与覆盖率门禁（MEDIUM，门禁失败为 HIGH）
 
 - [ ] **编解码与状态机优先用 `EmbeddedChannel`**：无需起真实网卡端口即可确定性验证半包、粘包、异常帧与握手时序。
-- [ ] **联机测试资源必关**：真实端口测试（如 `*LiveTest`、`*IntegrationTest`）使用随机空闲端口，并在 `@AfterEach` / `finally` 中可靠优雅关闭 `EventLoopGroup`、Disruptor 与 H2 存储目录，不留后台僵尸线程。
+- [ ] **联机测试资源必关**：真实端口或本地 gRPC 服务测试（如 `*LiveTest`、`*IntegrationTest`）使用随机空闲端口或 `InProcessServer`，并在 `@AfterEach` / `finally` 中可靠优雅关闭 `EventLoopGroup`、Disruptor、gRPC `ManagedChannel`/`Server` 与 Redis/Nacos 客户端资源，不留后台僵尸线程。
 - [ ] **覆盖率门禁达标**：修改 `com.dtc.core.bootstrap.config.*` 任一类时，`mvn -pl core -am verify` 的 JaCoCo 95% 指令覆盖率门禁必须通过。
 
 ---

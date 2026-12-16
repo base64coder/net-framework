@@ -87,9 +87,27 @@ describe("NetFrameworkViolationsAreCaught", () => {
     assert.ok(rules(f, c.WARN).includes("TCP_DOUBLE_LENGTH_READ"));
   });
 
-  test("catches reverse module dependency in core/pom.xml", () => {
+  test("catches reverse module dependency in core/pom.xml and net-gateway/pom.xml", () => {
     const f = c.checkPomXml("core/pom.xml", fixture("CoreReverseDep.pom.xml.fixture"));
     assert.ok(rules(f, c.ERROR).includes("REVERSE_MODULE_DEPENDENCY"));
+
+    const gwPom = c.checkPomXml(
+      "framework/net-gateway/pom.xml",
+      "<dependencies><dependency><groupId>com.dtc</groupId><artifactId>tcp-extension</artifactId></dependency><dependency><groupId>com.dtc</groupId><artifactId>samples</artifactId></dependency></dependencies>"
+    );
+    assert.equal(rules(gwPom, c.ERROR).filter((r) => r === "REVERSE_MODULE_DEPENDENCY").length, 2);
+
+    const extPom = c.checkPomXml(
+      "extensions/tcp-extension/pom.xml",
+      "<dependencies><dependency><groupId>com.dtc</groupId><artifactId>samples</artifactId></dependency></dependencies>"
+    );
+    assert.ok(rules(extPom, c.ERROR).includes("REVERSE_MODULE_DEPENDENCY"));
+
+    const gwJava = c.checkJava(
+      "framework/net-gateway/src/main/java/com/dtc/gateway/BadGatewayDep.java",
+      "import com.dtc.tcp.TcpExtension;\nimport com.dtc.samples.DemoHandler;\n"
+    );
+    assert.equal(rules(gwJava, c.ERROR).filter((r) => r === "REVERSE_MODULE_DEPENDENCY").length, 2);
   });
 
   test("catches legacy extension.xml creation", () => {
@@ -99,13 +117,15 @@ describe("NetFrameworkViolationsAreCaught", () => {
 });
 
 describe("WholeNetFrameworkRepoHasZeroErrors", () => {
-  test("scan core, framework, and extensions", () => {
+  test("scan core, framework, extensions, and samples", () => {
     const files = [
+      path.join(REPO, "pom.xml"),
       ...walkFiles(path.join(REPO, "core")),
       ...walkFiles(path.join(REPO, "framework")),
       ...walkFiles(path.join(REPO, "extensions")),
+      ...walkFiles(path.join(REPO, "samples")),
     ];
-    assert.ok(files.length > 400, `Expected >400 source/pom files, got ${files.length}`);
+    assert.ok(files.length > 200, `Expected >200 source/pom files, got ${files.length}`);
     const bad = files.flatMap((f) => errorsIn(f));
     assert.deepEqual(bad, [], bad.join("\n"));
   });

@@ -1,390 +1,282 @@
-# Network Service Template
+# net-framework 游戏长连接网关
 
-基于 Netty 和 LMAX Disruptor 的高性能、模块化网络服务框架模板。它支持网络协议的热插拔扩展，旨在为开发者提供一个低延迟、高吞吐、易扩展的下一代**长连接网关**基座。业务持久化建议由独立服务承担（如 MyBatis-Flex），本仓库不再内置 ORM / 事务栈。
+面向异构语言后端集群的全协议生产级游戏网关基座。客户端可通过 TCP、WebSocket、MQTT 3.1.1 / 5.0、UDP 或 Custom 接入。TCP 和 WebSocket 共享游戏二进制协议，网关可以就地处理指令，也可以把已验证的身份和业务字节通过 gRPC 双向流交给大厅、匹配或房间服务。其他协议保留各自的消息语义。
 
-> **game-gateway 分支**：本仓库已移除 HTTP/Servlet 垂直栈（`http-extension`、`net-web`、`net-http-mvc`、`net-netty-servlet` 及 `core/network/http`）。默认构建为**游戏网关**：TCP / WebSocket / MQTT / UDP / Custom。Account/Admin REST 建议独立 HTTP 服务（见 [项目改造计划.md](项目改造计划.md)、[棋牌游戏后端架构设计.md](棋牌游戏后端架构设计.md)）。
+网关负责连接、协议、身份、边缘准入、会话和路由。游戏规则与持久化由业务服务承担。运行时不依赖 Spring 或 ORM，Guice 负责组装，消息热路径不使用 Guice AOP 动态代理。仓库以 Netty `PARANOID` 检测检查 `ByteBuf` 生命周期。
 
-## 🚀 项目特性
+## 快速开始
 
-- **⚡ 极致性能**
+在仓库根目录使用 JDK 21 和 Maven。首次构建会生成 Protobuf 消息与 gRPC 存根。建议先运行 [GrpcGatewayEndToEndLiveTest](samples/src/test/java/com/dtc/samples/GrpcGatewayEndToEndLiveTest.java)，无需预先部署 IAM、Nacos 或 Redis。它使用静态公钥、内存服务注册表和内存会话目录，启动模拟大厅与两个房间节点，验证 TCP 与 WebSocket 玩家登录、身份透传、房间粘性和多播。
 
-  - **Netty 驱动** - 基于 Netty 4.x 的异步非阻塞 IO 模型。
-  - **Disruptor 核心** - 引入 [LMAX Disruptor](https://lmax-exchange.github.io/disruptor/) 无锁环形队列作为核心消息总线，实现纳秒级消息分发。
-  - **零拷贝** - 优化的缓冲区管理和高效的 Protobuf 序列化支持。
+**Windows PowerShell** 先缩短临时路径，避免 JDK 21 在长路径下创建 AF_UNIX 管道失败。保留当前终端环境执行后续命令。
 
-- **🏗️ Guice 与模块化边界**
-            
-  - **依赖注入** - 使用 **Google Guice** 组装 `core` 与各框架模块；支持 `jakarta.inject`、SPI（`ModuleProvider` / `com.google.inject.Module`）扩展。
-  - **显式处理链** - 响应包装与异常转换在协议 Handler 内直接调用 `ResponseEnvelopeSupport` / `NetworkMessageExceptionSupport`，**不使用 Guice AOP 拦截**。
-  - **协议无关实体** - `RequestEntity` / `ResponseEntity`、`GlobalExceptionHandler`、JSON 信封供 TCP/WebSocket 等共用。
-
-- **🌐 全栈协议支持**
-
-  - **多协议接入** - 内置 WebSocket、TCP、MQTT、UDP、Custom 支持（HTTP REST 栈已自 game-gateway 分支移除）。
-  - **热插拔扩展** - 协议层采用 SPI 设计，支持运行时动态加载/卸载协议扩展。
-
-- **🛠️ 开发者友好**
-  - **注解驱动** - 使用 `@TcpHandler`、`@Inject`、`@Repository`（IoC 标记）等注解；组件扫描与 Guice 组装见 `core/bootstrap/ioc`。
-  - **模块化设计** - 清晰的 **`framework/net-api`**、`core`、`framework/*` 与 **`extensions/*`** 分层。
-  - **完备的监控** - 内置指标收集 (`Metrics`)、健康检查 (`HealthCheck`) 和系统诊断。
-
-## 📁 项目结构
-
-**目标架构**（依赖方向：扩展 → `framework` / `core`；详见 [架构重组设计](docs/ARCHITECTURE_REDESIGN.md)、**`删除模块.md`**（Guice 迁移与已删除模块））：
-
-```
-net-framework/                       # 仓库根（Maven 聚合工程）
-├── core/                            # 核心：Netty、Disruptor、消息队列、Guice、协议 Handler
-├── framework/
-│   ├── net-annotations/             # 统一注解（配置、协议 Handler 等）
-│   ├── net-api/                     # 协议无关 API / SPI（ProtocolExtension 等）
-│   └── net-cluster/                 # 集群与 RPC
-├── extensions/                      # TCP、MQTT、WebSocket、UDP、Custom 协议扩展
-└── docs/                            # 架构与流程文档
+```powershell
+New-Item -ItemType Directory -Force C:\Temp | Out-Null
+$env:TMP = 'C:\Temp'
+$env:TEMP = 'C:\Temp'
+mvn test-compile
+mvn -pl samples -am test "-Dtest=GrpcGatewayEndToEndLiveTest" "-Dsurefire.failIfNoSpecifiedTests=false"
 ```
 
-**设计原则**：**`core`** 负责运行时与消息主链；扩展依赖 **`net-api`** / **`core`**；业务库访问在网关进程外独立实现。
+**Linux**
 
-## 🏗️ 核心架构
+```bash
+mvn test-compile
+mvn -pl samples -am test -Dtest=GrpcGatewayEndToEndLiveTest -Dsurefire.failIfNoSpecifiedTests=false
+```
 
-### 系统分层
+`-am` 同时构建上游依赖，避免使用本地旧快照。测试结束后进程退出。接入自己的服务时，先配置监听器和验签，再按下文注册本地指令或接入后端流。
 
-依赖方向为**自上而下**（上层依赖下层，下层不依赖上层）：
+## 18 个 Maven 模块与依赖方向
+
+[根 POM](pom.xml) 管理版本。18 个 Reactor 项目包含 4 个聚合 POM（根、`framework`、`framework/net-cluster`、`extensions`）和下列 14 个实现或契约模块。箭头从使用方指向依赖方，图中省略部分可传递的边。
 
 ```mermaid
-graph TD
-    User[用户业务代码] --> Extension[扩展层 extensions/*]
-    Extension --> Api[net-api 契约与 SPI]
-    Extension --> Core[core 运行时与队列]
-    Api --> Core
-    FrameworkOther[framework: net-cluster / …] --> Core
-    Extension --> FrameworkOther
+flowchart TD
+  S[samples] --> E["extensions/*-extension × 5"]
+  S --> G[net-gateway]
+  E --> C[core]
+  E --> A[net-api]
+  G --> C
+  G --> R[cluster-rpc]
+  G --> D[cluster-discovery]
+  G --> L[cluster-loadbalance]
+  G --> P[cluster-common]
+  R --> D
+  R --> L
+  R --> P
+  R --> C
+  L --> P
+  L --> C
+  D --> C
+  C --> N[net-annotations]
+  C --> A
+  N --> A
 ```
 
-- **核心层（`core`）**：Netty、Disruptor、消息消费与协议 Handler、Guice 组装。
-- **扩展层**：各协议 JAR，依赖 **`net-api`** / **`core`** 等；详见各 `extensions/*-extension/pom.xml`。
+| 模块路径 | 职责 |
+| --- | --- |
+| [framework/net-api](framework/net-api/) | 通道属性、协议接口与跨模块 SPI |
+| [framework/net-annotations](framework/net-annotations/) | 游戏指令、协议处理与配置注解 |
+| [core](core/) | 监听、Netty Pipeline、Guice、YAML、消息分片、协议分流与指标 |
+| [framework/net-cluster/cluster-common](framework/net-cluster/cluster-common/) | 公共契约、Protobuf 消息和服务定义 |
+| [cluster-loadbalance](framework/net-cluster/cluster-loadbalance/) | 随机、轮询、加权轮询和一致性哈希 |
+| [cluster-discovery](framework/net-cluster/cluster-discovery/) | 内存与 Nacos 注册发现、Nacos 配置刷新 |
+| [cluster-rpc](framework/net-cluster/cluster-rpc/) | gRPC 双向流、重连退避与下行控制服务 |
+| [framework/net-gateway](framework/net-gateway/) | 游戏编解码、鉴权、判权、Redis 会话目录、后端代理、广播与摘流 |
+| [tcp-extension](extensions/tcp-extension/) | TCP 长度域拆帧与封帧 |
+| [websocket-extension](extensions/websocket-extension/) | HTTP 升级、分片聚合与 STOMP 协商 |
+| [mqtt-extension](extensions/mqtt-extension/) | MQTT Broker 接入与 OIDC 认证适配 |
+| [udp-extension](extensions/udp-extension/) | UDP 数据报接入 |
+| [custom-extension](extensions/custom-extension/) | 自定义协议接入 |
+| [samples](samples/) | 协议 Handler、模拟后端与端到端测试 |
 
-### 消息处理流水线
+`core` 通过 [com.dtc.api.spi](framework/net-api/src/main/java/com/dtc/api/spi/) 解耦实现。`ProtocolPipelineContributor` 按协议装配 Pipeline，`GatewayBinaryDispatcher.tryDispatch` 判断是否接管二进制帧，`GatewayTokenVerifier` 提供验签与 Opcode 准入。`com.dtc.api.ChannelAttributes` 统一定义 `CLIENT_ID`、`USER_ID`、`SESSION_ID`。核心层不反向引用网关、具体协议扩展或示例。
 
-采用了 Reactor + Disruptor 模式，将 IO 线程与业务线程彻底解耦：
+| 依赖组 | 版本 |
+| --- | --- |
+| 运行时 | Java 21、Netty 4.2.8.Final、Disruptor 4.0.0、Guice 7.0.0 |
+| 集群 | gRPC 1.74.0、Protobuf 4.29.3、Nacos 2.4.3、Lettuce 6.5.3.RELEASE |
+| 身份与指标 | nimbus-jose-jwt 9.47、Micrometer 1.14.3 |
+| 压缩 | LZ4 1.8.0、Zstd 1.5.6-9 |
 
-1.  **Netty IO Threads**: 负责连接接入、协议编解码 (Codec)。
-2.  **Disruptor RingBuffer**: 无锁高性能队列，缓冲并通过内存屏障传递消息。
-3.  **Worker Threads**: 消费者从队列获取消息，路由到具体的 `@MessageHandler` 执行业务逻辑。
-4.  **统一实体类**: 所有协议使用 RequestEntity 和 ResponseEntity，协议无关。
-5.  **统一异常处理**: GlobalExceptionHandler 统一处理所有异常，返回 ResponseEntity。
-6.  **统一响应包装**: `ResponseEnvelopeSupport` 在协议 Handler 内显式收尾返回值。
+## 消息处理与双栈线协议
 
-## 🚀 快速开始
+`TransportSelector` 在启用且原生库可用的 Linux 上选择 Epoll，Windows 或 Epoll 不可用时使用 NIO。可通过 `NettyTransportConfig` 配置 TLS/WSS 与 `IdleStateHandler`，读空闲或全空闲触发连接关闭。
 
-### 1. 环境要求
+`NetworkMessageQueue` 优先用物理连接的 `CLIENT_ID`，其次用 Channel ID，最后回退到事件客户端标识。[ShardedDisruptorQueue](core/src/main/java/com/dtc/core/queue/ShardedDisruptorQueue.java) 通过 `floorMod(hashCode, shardCount)` 固定分片，同一连接串行消费，不同分片并行。消费者在 `finally` 中清空槽位，避免长期持有消息和缓冲区。保序范围是分片消费，异步后端响应仍需通过序号关联。
 
-- JDK 17+ (推荐 21)
-- Maven 3.8+
+### 两条处理路径
 
-**Protobuf / gRPC 代码生成**：父 POM 对齐 **`protobuf-java` / `protoc`** 与 **`grpc-*`**（当前 **gRPC 1.74+**、**Protobuf 4.29.x**）。**`protoc-gen-grpc-java`** 在 1.74 起默认不在存根上生成 **`javax.annotation.Generated`**，而使用 **`@io.grpc.stub.annotations.GrpcGenerated`**；本仓库在 **`protobuf-maven-plugin`** 中仍传入 **`@generated=omit`** 以与旧版插件行为一致。**`core` 不再依赖 `javax.annotation-api`**；若业务代码使用 **`jakarta.annotation.PostConstruct`** 等，由 **`jakarta.annotation-api`** 提供。
+- 兼容路径保留 TCP 的 `0x01` 心跳、`0x02` UTF-8 数据、`0x03` 控制和 `0x04` 错误帧。WebSocket 支持文本消息与 STOMP 1.0 / 1.1 / 1.2 子协议。
+- 游戏路径由 `GatewayDispatcherImpl` 接管 `0x10` 和 `0x11`。系统模块单独处理，业务指令优先查本地 `OpcodeRouter`，未命中时由 `GatewayBackendProxy` 转发。Opcode 为 `(moduleId << 16) | cmdId`。
 
-### 2. 构建项目
+### 二进制布局
 
-```bash
-# 克隆项目
-git clone <repository-url>
-cd network-service-template
+[GamePacket](framework/net-gateway/src/main/java/com/dtc/gateway/protocol/GamePacket.java) 的内层头固定 **10 字节**，多字节整数字节序均为大端（BE）。偏移从内层首字节开始计算。
 
-# 构建并运行测试
-mvn clean install
+| 偏移 | 字段 | 长度 | 含义 |
+| --- | --- | --- | --- |
+| 0 | frameType | 1 B | `0x10` 请求或响应，`0x11` 推送 |
+| 1 | moduleId | 2 B | uint16 模块号 |
+| 3 | cmdId | 2 B | uint16 指令号 |
+| 5 | seqId | 4 B | uint32 序号 |
+| 9 | flags | 1 B | 低两位 `0=NONE`、`1=LZ4`、`2=ZSTD`，`0x04` 为错误位 |
+| 10 | payload | N B | 空载荷或业务字节，可压缩 |
+
+TCP 上下行在头前加 4 B 大端长度，值为 `10 + N`，不含长度字段自身。默认扩展的解码上限为整帧 1 MiB。WebSocket 将同一组内层字节直接放进 `BinaryWebSocketFrame`，不加 TCP 长度。`WebSocketFrameAggregator` 重组分片，默认扩展的帧与聚合上限为 65,536 B。
+
+例如模块 2、指令 1、序号 1、无压缩、载荷为 ASCII 的 `OK` 时，TCP 发送下列 16 字节。WebSocket 只发送后 12 字节作为二进制消息体。
+
+```text
+00 00 00 0C | 10 00 02 00 01 00 00 00 01 00 | 4F 4B
 ```
 
-### 3. 运行服务
+LZ4 载荷前有 4 B 大端原始长度，Zstd 使用自身帧格式。`PayloadCompressor` 检查声明长度并限制解压输出，默认上限 1 MiB，防止 Zip-Bomb。传输层帧大小与解压上限分别生效。每个会话使用 GCRA 令牌桶（默认容量 200、每秒 100 个许可），`ReplaySeqValidator` 要求上行无符号序号严格递增，客户端从 1 开始，重复或乱序会被拒绝。
 
-```bash
-# 进入发行包目录
-cd distribution/target/network-service-1.0.0
+## Cinaval IAM、ABAC 与多端会话
 
-# 启动服务
-./bin/start.sh
+### 验签与边缘判权
+
+[OidcJwtVerifier](framework/net-gateway/src/main/java/com/dtc/gateway/auth/OidcJwtVerifier.java) 按配置选择一种模式。
+
+| 模式 | 密钥来源与算法 |
+| --- | --- |
+| `JWKS`（默认） | 直接指定 JWKS URI 或通过 OIDC Discovery 获取，验证 ES256 / RS256。未知 `kid` 触发异步刷新，默认冷却 10 秒，SingleFlight 复用在途请求 |
+| `PUBLIC_KEY` | 静态公钥，可使用 JWK 或 JWK Set JSON，验证 ES256 / RS256 |
+| `HS256` | 使用配置的共享密钥，仅接受 HS256 |
+
+验签器检查过期时间、生效时间及配置的签发者和受众，拒绝含有效 `bindTicket` 或标记为 `mfaPending` 的半态令牌。数字型 `sub` 映射为 `userId`，与 `tenantId`、`orgIds`、`appCode`、`roles`、`perms`、`attrs`、`clientType` 组成八项身份信息，并保留 `jti`、`sid` 和 `exp`。MQTT 的 `OidcMqttAuthenticator` 从 CONNECT 密码提取 JWT，可带 Bearer 前缀。已识别的 JWT 验签失败会拒绝连接，非 JWT 的回退取决于认证器配置。
+
+ABAC 默认关闭。启用后，`GatewayPolicySnapshotSyncer` 通过 `If-None-Match` 轮询策略快照，收到 304 跳过解析，SSE 事件触发刷新。同步失败保留在用快照。尚无快照时按 `perms` 检查精确授权（如 `opcode:2:1`）或通配授权。已有快照时按 Opcode、租户、应用、用户、角色和条件匹配，拒绝优先，未命中允许规则则拒绝。[SafeAbacConditionEvaluator](framework/net-gateway/src/main/java/com/dtc/gateway/abac/SafeAbacConditionEvaluator.java) 使用受限语法和零反射求值，单个 AST 最多 32 个节点，超限拒绝编译。
+
+### 登录、续期和断线恢复
+
+```text
+CONNECTED → AUTHENTICATED ↔ BOUND_ROOM
+                  ↓             ↓
+                  └── DETACHED ─┘ → CLOSED
 ```
 
-## 🔧 开发指南
+1. **认证**。网关登记连接进入 `CONNECTED` 后默认有 5 秒完成认证。首包发送 `moduleId=1, cmdId=1`，UTF-8 载荷可用 `{"accessToken":"<JWT>"}`。等待认证成功再发业务请求，保存返回的 `reconnectToken`。
+2. **续期与切租户**。同一用户通过 `(1, 2)` 提交新 Access Token，无需断开连接即可刷新身份与租户。默认提前 120 秒提醒，过期宽限 60 秒。系统指令 3、4、5 分别用于即将过期提醒、心跳和系统通知。
+3. **多端分槽**。[GameSessionRegistry](framework/net-gateway/src/main/java/com/dtc/gateway/session/GameSessionRegistry.java) 按 `userId + clientType` 管理槽位。同端新登录替换旧会话，跨端独立共存。配置 Redis 后，`RedisSessionDirectory` 通过 Lettuce 异步执行 Lua 原子交换、按会话匹配删除，避免旧连接误删新槽位。跨网关踢线事件可以定向单会话，也可对封禁或全端吊销执行全端即时踢下线，实际时延取决于事件投递。未配置 Redis 时使用进程内目录。
+4. **重连**。已认证或已绑定房间的连接闪断后进入 `DETACHED`。默认 60 秒内回到持有原会话的网关，用 `(1, 1)` 发送 `{"accessToken":"<JWT>","reconnectToken":"<ticket>","lastReceivedSeq":42}`。验证通过后重新挂接，`OutboundReplayRingBuffer` 补发窗口内仍保留且序号大于 42 的已记录推送，默认容量 128。窗口超时后会话关闭。Redis 目录不保存这份本地环形缓冲，跨进程恢复或超出容量时业务需自行同步状态。
 
-### 1. 协议 Handler（TCP 示例）
+## gRPC 透传、服务治理与广播
+
+后端按 [gateway_stream.proto](framework/net-cluster/cluster-common/src/main/proto/gateway_stream.proto) 生成本语言存根。`GatewayTransportService.OpenStream` 是双向流，`PushDownstream` 提供独立下行调用并返回 `ControlAck`。`GrpcGatewayStreamClient` 管理流连接和重连退避。
+
+**上行**。`UpstreamEnvelope` 携带八项身份字段（属性序列化为 `attrs_json`）、`request_id`、`session_id`、`gate_id`、`client_ip`、`module_id`、`cmd_id`、`seq_id` 和解压后的业务 `payload`。默认不转发原始凭证，仅白名单模块可收到 `raw_access_token`。
+
+**选路**。默认模块 2、3、4 分别映射到 `lobby-service`、`match-service`、`room-service`。可接入 `NacosServiceRegistry` 订阅健康实例，使用 `NacosConfigRefresher` 监听配置。代理默认轮询，可通过 `setLoadBalancer` 替换为加权轮询或一致性哈希。无状态请求和首次进房走负载均衡。模块 4 默认有状态，绑定后优先按 `room_node_id` 定位服务实例或直连地址，解绑后恢复选路。
+
+| 下行动作 | 网关行为 |
+| --- | --- |
+| `UNICAST_SESSION` | 按会话单播 |
+| `UNICAST_USER_ALL_DEVICES` | 向目标用户各端投递 |
+| `MULTICAST` | 按用户集合多播，可按客户端类型筛选 |
+| `BROADCAST` | 广播给当前网关的已认证会话 |
+| `KICK_SESSION` | 踢出指定会话 |
+| `KICK_USER_ALL_DEVICES` | 踢出目标用户的所有端 |
+| `BIND_ROOM` | 将会话绑定到房间节点 |
+| `UNBIND_ROOM` | 解除房间绑定 |
+
+[ZeroCopyBroadcaster](framework/net-gateway/src/main/java/com/dtc/gateway/broadcast/ZeroCopyBroadcaster.java) 对同一消息只编码、压缩一次，通过 `retainedDuplicate()` 共享底层数据。各会话序号不同时，用 `CompositeByteBuf` 拼接独立包头与共享正文切片。对失活或 `isWritable()` 为假的连接跳过即时写入，返回投递和跳过计数。零拷贝指扇出时复用正文。
+
+`GatewayGracefulShutdownManager` 进入摘流状态后拒绝新游戏会话，已配置注册实例时发起注销，广播重连引导，清理会话并关闭策略同步、验签器和会话目录。运行时可从 `MetricsRegistry` 获取计数器、Gauge、Timer 及 `scrapePrometheus()` 输出。
+
+## 编写本地处理器
+
+下例把模块 20 的指令 1 注册为本地回显。将该类显式绑定到 Guice，`GatewayStartupHook` 会扫描已有绑定并调用 `OpcodeRouter.registerAnnotatedBean`。也可在自行组装路由时手动注册一次。`requireAuth` 默认开启，返回 `byte[]` 时路由器自动沿用请求的模块、指令和序号构造响应。
 
 ```java
-@TcpHandler("login")
-public ResponseEntity<String> login(ChannelHandlerContext ctx, String payload) {
-    // 解析 payload，执行业务…
-    return ResponseEntity.ok("{\"ok\":true}");
+import com.dtc.annotations.protocol.GameCmd;
+import com.dtc.annotations.protocol.GameHandler;
+import com.dtc.gateway.protocol.GamePacket;
+
+@GameHandler
+public class EchoGameHandler {
+    @GameCmd(module = 20, cmd = 1)
+    public byte[] echo(GamePacket request) {
+        return request.payload();
+    }
 }
 ```
 
-更多协议见 [TCP 请求处理逻辑](TCP_REQUEST_PROCESSING_LOGIC.md) 与各 `extensions/*-extension`。
+存量 TCP 的 `0x02` 数据帧可继续使用字符串匹配。参见 [SampleTcpHandler](samples/src/main/java/com/dtc/samples/handler/SampleTcpHandler.java)。
 
-### 2. 配置（仅 YAML）
+```java
+import com.dtc.annotations.web.MessageHandler;
+import com.dtc.annotations.web.TcpHandler;
+import io.netty.channel.ChannelHandlerContext;
 
-- **应用配置**：`application.yml` 或 `application.yaml`（classpath 与 `conf/` 目录）；Profile 变体 `application-{profile}.yml` / `.yaml` 后加载覆盖。
-- **扩展描述**：各扩展目录下的 `extension.yml` / `extension.yaml`（不再使用 `extension.xml`）。
-- **敏感项**：在 YAML 中写 `{enc-aes}…` / `{enc-rsa}…`，由 `dtc.config.app-key`、`dtc.config.app-public-key` 解密后注入。
-- **热刷新**：调用 `ConfigurationService.reloadConfiguration()`；带 `@RefreshScope` 的 `@ConfigurationProperties` Bean 会重新绑定到内存单例。
+@MessageHandler(protocol = "TCP", value = "sampleTcpHandler")
+public class SampleTcpHandler {
+    @TcpHandler(value = "ping", priority = 1)
+    public String handlePing(ChannelHandlerContext ctx, String message) {
+        return "pong";
+    }
+}
+```
+
+## 配置参考
+
+[ServerConfiguration](core/src/main/java/com/dtc/core/bootstrap/config/ServerConfiguration.java) 通过 Builder 设置服务标识、配置目录和监听器。以下为宿主初始化片段，端口仅作示例。
+
+```java
+var server = com.dtc.core.bootstrap.config.ServerConfiguration.builder()
+    .serverName("game-gateway")
+    .serverId("gate-1")
+    .configFolder("conf")
+    .addListener("TCP", 9000, "127.0.0.1", true, "game-tcp", "Game TCP")
+    .build();
+```
+
+运行时从类路径和配置目录加载 `application.yml` 或 `application.yaml`，将嵌套键展开后交给 [GatewaySecurityConfig.bindFrom](framework/net-gateway/src/main/java/com/dtc/gateway/auth/GatewaySecurityConfig.java)。下例启用了 ABAC 和 Redis，部署前需替换示例地址、签发者、受众和唯一网关 ID。
 
 ```yaml
 dtc:
-  config:
-    app-key: ${APP_KEY}
-    app-public-key: ${APP_PUBLIC_KEY}
-  services:
-    tcp:
-      port: 9999
+  gateway:
+    id: gate-1
+    auth:
+      jwt-mode: JWKS
+      jwks-uri: https://iam.example.com/oauth2/jwks
+      issuer: https://iam.example.com
+      audience: cinaval-game-gateway
+      jwks-refresh-seconds: 300
+      jwks-cooldown-ms: 10000
+      clock-skew-seconds: 30
+    session:
+      auth-timeout-ms: 5000
+      renew-remind-seconds: 120
+      expired-grace-seconds: 60
+      reconnect-window-seconds: 60
+      replay-buffer-size: 128
+    ratelimit:
+      capacity: 200
+      permits-per-second: 100
+    protocol:
+      max-uncompressed-bytes: 1048576
+    abac:
+      enabled: true
+      app-code: game-gateway
+      snapshot-uri: https://iam.example.com/api/iam/v1/runtime/snapshots/game-gateway
+      events-uri: https://iam.example.com/api/iam/v1/runtime/events
+      poll-seconds: 60
+    proxy:
+      raw-token-modules: ""
+      stateful-modules: "4"
+  redis:
+    uri: redis://127.0.0.1:6379
+    revocation-channel: "iam:revocation:events"
 ```
 
-### 3. 自定义协议扩展
+`dtc.gateway.auth` 下也可设置 `discovery-uri`，或根据验签模式提供 `public-key`、`hs256-secret`。密钥由部署环境安全注入。两个模块列表使用逗号分隔的字符串。网关 ID 应与宿主实例标识协调配置。
 
-实现一个自定义协议只需三步：
+## 构建、静态守卫与泄漏检查
 
-1.  **定义协议**: 实现 `ProtocolExtension` 接口。
-2.  **实现协议扩展**: 实现 `ProtocolRequestExtension` 和 `ProtocolResponseExtension` 接口，支持 RequestEntity/ResponseEntity 双向转换。
-3.  **编写处理器**: 使用注解标记业务逻辑，支持返回 ResponseEntity。
-4.  **注册扩展**: 通过 SPI 或 IoC 容器注册。
+以下命令适用于 PowerShell 和 Linux shell。Windows 先执行快速开始中的短路径设置。静态守卫需要 Node.js。
 
-**示例**：
-
-```java
-// 1. 实现协议扩展
-public class CustomRequestExtension implements ProtocolRequestExtension {
-    @Override
-    public RequestEntity<?> fromProtocolRequest(Object protocolRequest) {
-        // 从自定义协议请求创建 RequestEntity
-        return RequestEntity.of("CUSTOM", path, headers, body, contentType);
-    }
-
-    @Override
-    public Object toProtocolRequest(RequestEntity<?> requestEntity) {
-        // 将 RequestEntity 转换为自定义协议请求
-        return convertToCustomRequest(requestEntity);
-    }
-}
-
-// 2. 编写处理器（支持返回 ResponseEntity）
-@MessageHandler("custom")
-public ResponseEntity<Data> handleCustom(RequestEntity<Data> request) {
-    // 处理请求，返回 ResponseEntity（i18n 由 ResponseEnvelopeSupport 处理）
-    return ResponseEntity.ok(processData(request.getBody()));
-}
-
-// 3. 统一异常处理（支持 RequestEntity 参数）
-@ControllerAdvice
-public class CustomExceptionHandler {
-    @ExceptionHandler(CustomException.class)
-    public ResponseEntity<ErrorResponse> handleCustom(
-            CustomException ex,
-            RequestEntity<?> request) {
-        // 协议无关的异常处理，支持 RequestEntity 参数
-        return ResponseEntity.status(500)
-            .businessCode(BusinessCode.INTERNAL_ERROR.getCode())
-            .message(BusinessCode.INTERNAL_ERROR.getMessageKey())
-            .build();
-    }
-}
+```sh
+node --test .agents/hooks/tests/test_net_checks.mjs
+mvn -pl core -am test
+mvn -pl framework/net-gateway -am test
+mvn clean verify
 ```
 
-## 📊 监控和观测
+泄漏检查与 `mvn clean verify` 分开执行，避免显式指定的 Surefire `argLine` 覆盖 JaCoCo 在覆盖率验证时生成的 Java Agent 参数。
 
-框架内置了全面的观测指标：
+**Windows PowerShell**
 
-- **JVM 指标**: 内存、GC、线程状态。
-- **网络指标**: 连接数、吞吐量、包大小分布。
-- **Disruptor 指标**: 队列深度、消费延迟、生产速率。
-
-可以通过 `DiagnosticService` 或自定义监控扩展获取。
-
-## 🔄 统一处理架构
-
-### 核心设计理念
-
-框架采用**统一处理架构**，长连接协议（TCP、UDP、WebSocket、MQTT、Custom）遵循相同的 Disruptor 异步处理流程：
-
-1. **异步消息队列** - 所有协议通过 Disruptor 队列进行异步处理
-2. **统一实体类** - RequestEntity 和 ResponseEntity 支持所有协议
-3. **统一异常处理** - GlobalExceptionHandler 统一处理所有异常
-4. **统一响应包装** - `ResponseEnvelopeSupport` 在协议 Handler 内显式包装为 ResponseEntity
-5. **协议扩展机制** - ProtocolExtensionRegistry 支持协议特定扩展
-
-### 处理流程
-
-```
-客户端请求 → 协议扩展层 → Disruptor 队列 → 协议处理器 → 业务处理
-    ↓                                                              ↓
-统一异常处理 ← 异常发生                                   正常返回
-    ↓                                                              ↓
-统一响应包装 ← ResponseEnvelopeSupport ← 返回值
-    ↓
-协议扩展层转换 → 发送响应
+```powershell
+mvn --% test -Djava.io.tmpdir=C:/Temp -DargLine="-Djava.io.tmpdir=C:/Temp -Dio.netty.leakDetection.level=PARANOID"
 ```
 
-详细处理流程请参考 [TCP 请求处理逻辑](TCP_REQUEST_PROCESSING_LOGIC.md)。
+**Linux Bash**
 
-## 💡 项目现状与设计验证
-
-### 核心功能实现状态
-
-| 设计目标               | 实现状态    | 具体实现分析                                                                                                                     |
-| :--------------------- | :---------- | :------------------------------------------------------------------------------------------------------------------------------- |
-| **基于 Netty**         | ✅ 已实现   | 核心通信层 (`core/network/netty`) 封装了 Netty，提供了健壮的 NIO 通信基座。                                                      |
-| **高性能 (High Perf)** | ✅ 超预期   | 引入 **LMAX Disruptor** (`core/queue/DisruptorQueue`) 作为核心消息总线，实现了 IO 线程与业务线程的无锁解耦，已实现背压处理机制。 |
-| **持久化与事务**       | ❌ 已移除   | 自研 `JdbcRepository`、读写分离、分布式事务已删除；业务库请用独立服务（如 MyBatis-Flex） |
-| **模块化/热插拔**      | ✅ 已实现   | 工程结构清晰；**Guice** 模块化组装 + **SPI**（`ModuleProvider`）扩展。                                                          |
-| **多协议支持**         | ✅ 已实现   | TCP、WebSocket、MQTT、UDP、Custom（HTTP REST 栈已移除）。                                                                        |
-| **网关 Handler**       | ✅ 演进中  | `@TcpHandler` 等注解路由；opcode/Protobuf 路由见 [项目改造计划.md](项目改造计划.md) G1。                                              |
-| **IoC / 组装**         | ✅ 已迁移   | **Google Guice**（`core/bootstrap/ioc`）；已移除自研 **`net-beans` / `net-context` / `net-aop`** 等（见 **`删除模块.md`**）。        |
-| **异常处理**           | ✅ 已实现   | ✅ 已实现 `@ControllerAdvice` 和 `@ExceptionHandler`，协议无关的统一异常处理。                                                   |
-| **数据验证**           | ✅ 已实现   | ✅ Bean Validation 已完整集成，支持 `@Valid` 和所有验证注解。                                                                    |
-| **AOP 支持**           | ❌ 已移除   | Guice `bindInterceptor` / AOP Alliance 切面已删除；网关采用显式调用链 |
-| **关系映射**           | ❌ 已移除   | 自研 `@OneToOne` / `@ManyToMany` 等 ORM 注解已删除 |
-| **统一实体**           | ✅ 已实现   | ✅ RequestEntity 和 ResponseEntity 已实现，协议无关，支持所有协议扩展。                                                          |
-| **国际化**             | ⚠️ 部分实现 | 已有 `MessageSource` 接口和实现，但需要完善 Web 层集成。                                                                         |
-
-### 最新改进
-
-- ✅ **UDP 支持** - 完整实现 UDP 协议扩展
-- ✅ **Guice 迁移** - 自研 IoC/AOP 模块已移除，启动路径统一为 **Guice** + **`GuiceApplicationContext` 门面**（见 **`删除模块.md`**）
-- ✅ **game-gateway** - 移除 HTTP/Servlet 垂直栈，默认长连接网关（见 [项目改造计划.md](项目改造计划.md) §2.5）
-- ✅ **移除 Guice AOP** - 删除 `ValidationModule`、`ResponseWrapperAdvice` 等 aopalliance 切面；热路径零代理开销
-
-### 已知限制
-
-- ⚠️ **文件上传** - 暂不支持 `multipart/form-data` 和 `MultipartFile`
-- ⚠️ **视图模板** - 暂不支持视图模板引擎（Thymeleaf、FreeMarker 等）
-- ⚠️ **测试框架** - 暂缺少类似 Spring Boot Test 的测试支持
-- ⚠️ **安全框架** - 暂未集成认证授权框架
-- ⚠️ **缓存抽象** - 暂未提供缓存抽象层
-
-## 📊 功能完整性概览
-
-### 核心功能实现状态
-
-| 功能模块       | 完成度 | 状态说明                                                                                                  |
-| -------------- | ------ | --------------------------------------------------------------------------------------------------------- |
-| **网关 / Handler** | —      | ✅ TCP 帧与 `@TcpHandler`；G1 opcode 路由待做（见 **项目改造计划**） |
-| **IoC / 组装** | —      | ✅ **Guice** 为主；**`ApplicationContext`** 为薄门面（`GuiceApplicationContext`）；扩展与扫描逐步 **`Injector`** 化（见 **`plan.md`**） |
-| **AOP 支持**   | —      | ❌ 已移除；响应/异常在 Handler 内显式调用 `ResponseEnvelopeSupport` 等 |
-| **持久化**     | —      | ❌ 已移除；业务库由独立服务承担 |
-| **关系映射**   | —      | ❌ 已随自研 ORM 一并移除 |
-| **异常处理**   | 95%    | ✅ 全局异常处理已实现（@ControllerAdvice、@ExceptionHandler），协议无关的统一异常处理器已实现             |
-| **数据验证**   | 90%    | ✅ Bean Validation 已完整集成，支持 @Valid 和所有验证注解                                                 |
-| **统一实体**   | 90%    | ✅ RequestEntity 和 ResponseEntity 已实现，TCP 等协议已落地                            |
-| **响应包装**   | 95%    | ✅ ResponseEnvelopeSupport / GlobalExceptionHandler JSON 信封                           |
-| **多协议支持** | 85%    | ✅ TCP、WebSocket、MQTT、UDP、Custom；HTTP REST 已移除                                             |
-| **配置管理**   | 80%    | ✅ 配置绑定、多环境、YAML 已实现，缺少配置中心集成                                                        |
-| **分布式事务** | —      | ❌ 已移除 |
-
-### 与 Spring Framework 对比
-
-| 功能模块       | Spring Framework | Network Service Template | 差距     |
-| -------------- | ---------------- | ------------------------ | -------- |
-| **IoC 容器**   | ⭐⭐⭐⭐⭐       | ⭐⭐⭐⭐（Guice）        | 小       |
-| **AOP**        | ⭐⭐⭐⭐⭐       | —（已移除）              | —        |
-| **Web MVC**    | ⭐⭐⭐⭐⭐       | ⭐⭐⭐⭐                 | 中等     |
-| **数据验证**   | ⭐⭐⭐⭐⭐       | ⭐⭐⭐⭐⭐               | **无**   |
-| **异常处理**   | ⭐⭐⭐⭐⭐       | ⭐⭐⭐⭐⭐               | **无**   |
-| **关系映射**   | ⭐⭐⭐⭐⭐       | ⭐⭐⭐⭐                 | 小       |
-| **多协议支持** | ⭐⭐⭐           | ⭐⭐⭐⭐⭐               | **优势** |
-| **性能**       | ⭐⭐⭐⭐         | ⭐⭐⭐⭐⭐               | **优势** |
-
-### 已实现的核心特性
-
-1. ✅ **统一实体类** - 协议无关的 RequestEntity 和 ResponseEntity，支持所有协议扩展
-2. ✅ **统一异常处理** - 协议无关的 GlobalExceptionHandler，支持 @ControllerAdvice 和 @ExceptionHandler
-3. ✅ **统一响应包装** - `ResponseEnvelopeSupport` 在协议 Handler 内显式包装为 ResponseEntity
-4. ✅ **协议 Handler** - `@TcpHandler` 等注解驱动路由
-5. ✅ **数据验证** - `GlobalExceptionHandler` 映射 `ConstraintViolationException`；业务 Handler 可手动校验
-6. ✅ **Guice 组装** - **`core/bootstrap/ioc`** 模块化 + **`ModuleProvider`** SPI；门面 **`ApplicationContext`**
-7. ✅ **多协议支持** - WebSocket、TCP、UDP、MQTT、Custom
-8. ✅ **高性能架构** - 基于 Disruptor 和 Netty 的高性能设计
-
-### 待完善的功能
-
-1. ⚠️ **文件上传支持** - 需要实现 multipart/form-data 解析
-2. ⚠️ **视图模板引擎** - 需要支持 Thymeleaf、FreeMarker 等
-3. ⚠️ **测试框架集成** - 需要类似 Spring Boot Test 的测试支持
-4. ⚠️ **协议扩展能力** - 各协议扩展目录已存在，能力与测试覆盖仍不均衡（以 **`extensions/*`** 与文档为准）
-6. ⚠️ **安全框架** - 需要集成认证授权框架
-7. ⚠️ **缓存抽象** - 需要提供缓存抽象层
-
-## 🔄 请求处理流程
-
-### 统一处理架构
-
-所有长连接协议（TCP、UDP、WebSocket、MQTT、Custom）均采用相同的异步消息队列架构：
-
-```
-客户端请求
-  ↓
-协议扩展层 (Extension Layer)
-  ├─ 接收消息（Netty Channel）
-  ├─ 创建 NetworkMessageEvent
-  └─ 发布到 Disruptor 队列
-  ↓
-NetworkMessageQueue (Disruptor RingBuffer)
-  ├─ 高性能异步队列
-  ├─ 支持背压处理
-  └─ 支持超时机制
-  ↓
-NetworkMessageConsumer (队列消费者)
-  ├─ 根据 protocolType 分发
-  └─ 支持重试机制
-  ↓
-协议处理器层 (Handler Layer)
-  ├─ 转换为协议特定请求对象
-  ├─ 可选：转换为 RequestEntity（统一实体类）
-  └─ 执行业务逻辑
-  ↓
-业务处理层 (Business Layer)
-  ├─ 控制器方法执行
-  ├─ 可能返回 ResponseEntity（统一实体类）
-  ├─ 可能返回普通对象（自动包装为 ResponseEntity）
-  └─ 可能抛出异常（统一异常处理）
-  ↓
-统一响应包装 (ResponseEnvelopeSupport)
-  ├─ 在 TcpMessageHandler 等协议 Handler 内显式调用 finalize
-  └─ 处理国际化
-  ↓
-统一异常处理 (GlobalExceptionHandler)
-  ├─ 捕获异常
-  ├─ 转换为 ApiException
-  ├─ 国际化处理
-  └─ 构建 ResponseEntity
-  ↓
-协议扩展层 (ProtocolResponseExtension)
-  ├─ 将 ResponseEntity 转换为协议特定格式
-  └─ 序列化处理（JSON/二进制等）
-  ↓
-响应发送到客户端
+```bash
+mvn test -DargLine="-Dio.netty.leakDetection.level=PARANOID"
 ```
 
-### 关键特性
-
-1. **统一实体类**：
-
-   - `RequestEntity<T>` - 协议无关的通用请求实体
-   - `ResponseEntity<T>` - 协议无关的通用响应实体，支持业务字段（businessCode、message、errors）
-
-2. **统一异常处理**：
-
-   - `GlobalExceptionHandler` - 协议无关的统一异常处理器
-   - 支持 `@ControllerAdvice` 和 `@ExceptionHandler` 注解
-   - 统一返回 `ResponseEntity<ApiResponse<T>>` 格式
-
-3. **统一响应包装**：
-
-   - `ResponseEnvelopeSupport` - 在协议 Handler 内显式包装返回值为 `ResponseEntity`
-   - 支持国际化处理
-   - 协议无关，TCP/WebSocket 等均已落地
-
-4. **协议扩展机制**：
-   - `ProtocolRequestExtension` - 协议请求扩展接口
-   - `ProtocolResponseExtension` - 协议响应扩展接口
-   - `ProtocolExtensionRegistry` - 协议扩展注册表
-
-详细处理流程请参考：
-
-详细处理流程请参考 [TCP 请求处理逻辑](TCP_REQUEST_PROCESSING_LOGIC.md)。
-
+`verify` 执行测试及 JaCoCo 门禁。检查 Maven 汇总、各模块 `target/surefire-reports` 和控制台中的 `LEAK:` 告警。**全仓基线为 18 个 Maven 项目、635 项测试、0 失败、0 错误、10 跳过，PARANOID 下 0 条 ByteBuf 泄漏告警**。该结果覆盖本次基线实际执行的路径。

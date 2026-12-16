@@ -7,6 +7,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.dtc.api.ChannelAttributes;
 import com.dtc.api.ExtensionMain;
 import com.dtc.api.MessageHandler;
 import com.dtc.api.ProtocolExtension;
@@ -30,6 +31,8 @@ import com.dtc.core.statistics.StatisticsAware;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.util.ReferenceCounted;
+import io.netty.util.ReferenceCountUtil;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
@@ -127,13 +130,13 @@ public class TcpExtension extends StatisticsAware implements ExtensionMain, Prot
     public void onConnect(@NotNull ChannelHandlerContext ctx, @NotNull String clientId) {
         log.info("TCP client connected: {} from {}", clientId, ctx.channel().remoteAddress());
 
+        ctx.channel().attr(ChannelAttributes.CLIENT_ID).setIfAbsent(clientId);
+
         // 保存活跃连接到连接映射
         activeConnections.put(clientId, ctx);
         connectionManager.addConnection(clientId, ctx);
 
         protocolHandler.handleConnect(ctx, clientId);
-        messageHelper.sendDataResponse(ctx,
-                "Welcome to TCP Extension! Client ID: " + clientId);
     }
 
     @Override
@@ -152,13 +155,15 @@ public class TcpExtension extends StatisticsAware implements ExtensionMain, Prot
     public void onMessage(@NotNull ChannelHandlerContext ctx, @NotNull Object message) {
         log.debug("TCP message received from client: {}", ctx.channel().remoteAddress());
 
+        boolean handedToQueue = false;
         try {
             // 处理 TCP 消息 - 通过 Disruptor 异步处理
             if (message != null) {
                 // 创建网络消息事件
                 NetworkMessageEvent event = createNetworkMessageEvent(ctx, message);
 
-                // 发布到 Disruptor 队列进行异步处理
+                // 发布到 Disruptor 队列进行异步处理（publish 返回 false 时队列内部已释放 message）
+                handedToQueue = true;
                 boolean published = messageQueue.publish(event);
                 if (published) {
                     log.debug("TCP message published to Disruptor queue: {}", event.getEventId());
@@ -173,6 +178,10 @@ public class TcpExtension extends StatisticsAware implements ExtensionMain, Prot
         } catch (Exception e) {
             log.error("Error handling TCP message from client: {}", ctx.channel().remoteAddress(), e);
             messageHelper.sendErrorResponse(ctx, e);
+        } finally {
+            if (!handedToQueue && message instanceof ReferenceCounted rc && rc.refCnt() > 0) {
+                ReferenceCountUtil.safeRelease(rc);
+            }
         }
     }
 
@@ -416,8 +425,10 @@ public class TcpExtension extends StatisticsAware implements ExtensionMain, Prot
      */
     @NotNull
     private NetworkMessageEvent createNetworkMessageEvent(@NotNull ChannelHandlerContext ctx, @NotNull Object message) {
-        // 生成客户端ID
-        String clientId = "client-" + System.currentTimeMillis();
+        String clientId = ctx.channel().attr(ChannelAttributes.CLIENT_ID).get();
+        if (clientId == null || clientId.isBlank()) {
+            clientId = ctx.channel().id().asShortText();
+        }
 
         // 计算消息大小
         int messageSize = 0;
@@ -427,12 +438,16 @@ public class TcpExtension extends StatisticsAware implements ExtensionMain, Prot
             messageSize = ((byte[]) message).length;
         }
 
+        String remoteAddress = ctx.channel().remoteAddress() != null
+                ? ctx.channel().remoteAddress().toString()
+                : "unknown";
+
         return NetworkMessageEvent.builder()
                 .protocolType(ServiceConfig.TCP.getServiceName())
                 .clientId(clientId)
                 .message(message)
                 .channelContext(ctx)
-                .sourceAddress(ctx.channel().remoteAddress().toString())
+                .sourceAddress(remoteAddress)
                 .messageSize(messageSize)
                 .messageType("TCP_MESSAGE")
                 .isRequest(true)
