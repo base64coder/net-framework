@@ -11,11 +11,12 @@
     <artifactId>framework</artifactId>
     <packaging>pom</packaging>
     <name>framework</name>
-    <description>框架层：注解、API、集群（Guice 见 删除模块.md）</description>
+    <description>框架层：注解、协议 SPI、集群通信与游戏网关面</description>
 
     <modules>
         <module>net-annotations</module>
         <module>net-api</module>
         <module>net-cluster</module>
+        <module>net-gateway</module>
     </modules>
 </project>

@@ -12,7 +12,7 @@
     <artifactId>net-annotations</artifactId>
     <packaging>jar</packaging>
     <name>net-annotations</name>
-    <description>统一注解模块，包含IoC、Web、持久化等所有注解</description>
+    <description>统一注解模块，包含 IoC、配置绑定、长连接协议路由与游戏网关指令注解</description>
 
     <dependencies>
         <!-- API依赖（用于 NotNull, Nullable 等） -->
