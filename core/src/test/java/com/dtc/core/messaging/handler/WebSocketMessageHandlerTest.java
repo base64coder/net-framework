@@ -1,6 +1,8 @@
 package com.dtc.core.messaging.handler;
 
+import com.dtc.core.messaging.MessageHandlerRegistry;
 import com.dtc.core.messaging.NetworkMessageEvent;
+import com.dtc.core.network.exception.NetworkMessageExceptionSupport;
 import com.dtc.core.network.websocket.WebSocketConnectionManager;
 import com.dtc.core.network.websocket.WebSocketMessageHelper;
 import org.junit.jupiter.api.Test;
@@ -24,15 +26,17 @@ public class WebSocketMessageHandlerTest {
     @Mock
     private WebSocketMessageHelper mockMessageHelper;
 
+    @Mock
+    private NetworkMessageExceptionSupport mockExceptionSupport;
+
     private WebSocketMessageHandler handler;
     private AutoCloseable mocks;
 
     @BeforeEach
     void setUp() {
         mocks = MockitoAnnotations.openMocks(this);
-        com.dtc.core.messaging.MessageHandlerRegistry mockRegistry = 
-            mock(com.dtc.core.messaging.MessageHandlerRegistry.class);
-        handler = new WebSocketMessageHandler(mockRegistry);
+        MessageHandlerRegistry mockRegistry = mock(MessageHandlerRegistry.class);
+        handler = new WebSocketMessageHandler(mockRegistry, mockExceptionSupport);
     }
 
     @Test

@@ -12,6 +12,9 @@ import com.dtc.api.annotations.NotNull;
 import com.dtc.api.annotations.Nullable;
 import com.dtc.core.messaging.MessageHandlerRegistry;
 import com.dtc.core.messaging.NetworkMessageEvent;
+import com.dtc.core.network.exception.ApiException;
+import com.dtc.core.network.exception.NetworkMessageExceptionSupport;
+import com.dtc.core.network.netty.ChannelExceptions;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
@@ -29,10 +32,14 @@ public class CustomMessageHandler {
     private static final Logger log = LoggerFactory.getLogger(CustomMessageHandler.class);
 
     private final MessageHandlerRegistry messageHandlerRegistry;
+    private final NetworkMessageExceptionSupport exceptionSupport;
 
     @Inject
-    public CustomMessageHandler(@Nullable MessageHandlerRegistry messageHandlerRegistry) {
+    public CustomMessageHandler(
+            @Nullable MessageHandlerRegistry messageHandlerRegistry,
+            @NotNull NetworkMessageExceptionSupport exceptionSupport) {
         this.messageHandlerRegistry = messageHandlerRegistry;
+        this.exceptionSupport = exceptionSupport;
     }
 
     /**
@@ -40,16 +47,18 @@ public class CustomMessageHandler {
      */
     public void handleMessage(@NotNull NetworkMessageEvent event) {
         log.debug("🔍 Processing Custom message: {}", event.getEventId());
+        Object message = event.getMessage();
 
         try {
-            Object message = event.getMessage();
             ChannelHandlerContext ctx = event.getChannelContext();
 
             log.debug("Processing Custom message: {}", message != null ? message.getClass().getSimpleName() : "null");
 
             // 处理不同类型的自定义消息
-            if (message instanceof ByteBuf) {
-                handleByteBufMessage(ctx, (ByteBuf) message);
+            if (message instanceof ByteBuf byteBuf) {
+                if (byteBuf.refCnt() > 0) {
+                    handleByteBufMessage(ctx, byteBuf);
+                }
             } else if (message instanceof byte[]) {
                 handleByteArrayMessage(ctx, (byte[]) message);
             } else if (message instanceof String) {
@@ -62,6 +71,10 @@ public class CustomMessageHandler {
         } catch (Exception e) {
             log.error("❌ Error processing Custom message: {}", event.getEventId(), e);
             handleError(event, e);
+        } finally {
+            if (message instanceof io.netty.util.ReferenceCounted rc && rc.refCnt() > 0) {
+                io.netty.util.ReferenceCountUtil.safeRelease(rc);
+            }
         }
     }
 
@@ -84,11 +97,23 @@ public class CustomMessageHandler {
                 
                 if (handler != null) {
                     try {
-                        // 调用用户定义的处理器方法
-                        handler.invoke(ctx, protocolMessage.getData());
+                        Object result = handler.invoke(ctx, protocolMessage.getData());
+                        if (result == null && handler.getMethod().getReturnType() == void.class) {
+                            return;
+                        }
+                        if (result instanceof String response) {
+                            sendCustomResponse(ctx, protocolMessage.getType(), response);
+                        }
                         return;
                     } catch (Exception e) {
-                        log.error("Failed to invoke Custom handler", e);
+                        Throwable cause = ChannelExceptions.rootCause(e);
+                        if (cause instanceof ApiException) {
+                            log.debug("Custom handler business exception: {}", cause.getMessage());
+                        } else {
+                            log.error("Failed to invoke Custom handler", e);
+                        }
+                        sendErrorResponse(ctx, cause);
+                        return;
                     }
                 }
             }
@@ -99,7 +124,7 @@ public class CustomMessageHandler {
 
         } catch (Exception e) {
             log.error("❌ Error processing Custom ByteBuf message", e);
-            sendErrorResponse(ctx, "Error processing custom message: " + e.getMessage());
+            sendErrorResponse(ctx, e);
         }
     }
 
@@ -112,13 +137,18 @@ public class CustomMessageHandler {
 
             // 将字节数组转换为ByteBuf处理
             ByteBuf buffer = ctx.alloc().buffer(message.length);
-            buffer.writeBytes(message);
-            handleByteBufMessage(ctx, buffer);
-            buffer.release();
+            try {
+                buffer.writeBytes(message);
+                handleByteBufMessage(ctx, buffer);
+            } finally {
+                if (buffer.refCnt() > 0) {
+                    io.netty.util.ReferenceCountUtil.safeRelease(buffer);
+                }
+            }
 
         } catch (Exception e) {
             log.error("❌ Error processing Custom byte array message", e);
-            sendErrorResponse(ctx, "Error processing custom message: " + e.getMessage());
+            sendErrorResponse(ctx, e);
         }
     }
 
@@ -130,33 +160,42 @@ public class CustomMessageHandler {
         try {
             log.debug("Processing Custom string message: {}", message);
 
-            // 尝试使用注解驱动的处理器
+            CustomProtocolMessage protocolMessage = parseJsonMessage(message);
+
             if (messageHandlerRegistry != null) {
-                MessageHandlerRegistry.HandlerMethod handler = 
-                    messageHandlerRegistry.findHandler("Custom", message.trim());
-                
+                MessageHandlerRegistry.HandlerMethod handler =
+                        messageHandlerRegistry.findHandler("Custom", protocolMessage.getType());
+
                 if (handler != null) {
                     try {
-                        // 调用用户定义的处理器方法
-                        handler.invoke(ctx, message);
+                        Object result = handler.invoke(ctx, protocolMessage.getData());
+                        if (result == null && handler.getMethod().getReturnType() == void.class) {
+                            return;
+                        }
+                        if (result instanceof String response) {
+                            sendCustomResponse(ctx, protocolMessage.getType(), response);
+                        }
                         return;
                     } catch (Exception e) {
-                        log.error("Failed to invoke Custom handler", e);
+                        Throwable cause = ChannelExceptions.rootCause(e);
+                        if (cause instanceof ApiException) {
+                            log.debug("Custom handler business exception: {}", cause.getMessage());
+                        } else {
+                            log.error("Failed to invoke Custom handler", e);
+                        }
+                        sendErrorResponse(ctx, cause);
+                        return;
                     }
                 }
             }
-            
-            // 如果没有找到注解驱动的处理器，使用默认处理
-            log.debug("No annotation-driven handler found for Custom message: {}, using default handler", message);
-            // 解析JSON格式的自定义消息
-            CustomProtocolMessage protocolMessage = parseJsonMessage(message);
 
-            // 处理消息
-            handleCustomProtocolMessage(ctx, protocolMessage);
+            log.debug("No annotation-driven handler found for Custom type: {}, using default handler",
+                    protocolMessage.getType());
+            handleCustomProtocolMessageByType(ctx, protocolMessage);
 
         } catch (Exception e) {
             log.error("❌ Error processing Custom string message", e);
-            sendErrorResponse(ctx, "Error processing custom message: " + e.getMessage());
+            sendErrorResponse(ctx, e);
         }
     }
 
@@ -189,22 +228,49 @@ public class CustomMessageHandler {
      */
     @NotNull
     private CustomProtocolMessage parseJsonMessage(@NotNull String jsonMessage) {
-        try {
-            // 简单的JSON解析（实际项目中可以使用Jackson等库）
-            // 假设JSON格式：{"type": "HELLO", "data": "Hello World"}
-
-            if (jsonMessage.contains("\"type\":\"HELLO\"")) {
-                return new CustomProtocolMessage("HELLO", "Hello from client");
-            } else if (jsonMessage.contains("\"type\":\"DATA\"")) {
-                return new CustomProtocolMessage("DATA", "Data from client");
-            } else {
-                return new CustomProtocolMessage("UNKNOWN", jsonMessage);
-            }
-
-        } catch (Exception e) {
-            log.error("❌ Error parsing JSON message", e);
-            return new CustomProtocolMessage("ERROR", "Invalid JSON format");
+        String type = extractJsonStringField(jsonMessage, "type");
+        String data = extractJsonStringField(jsonMessage, "data");
+        if (type == null || type.isEmpty()) {
+            type = "UNKNOWN";
         }
+        if (data == null) {
+            data = jsonMessage;
+        }
+        return new CustomProtocolMessage(type, data);
+    }
+
+    @Nullable
+    private static String extractJsonStringField(@NotNull String json, @NotNull String field) {
+        String key = "\"" + field + "\"";
+        int keyIdx = json.indexOf(key);
+        if (keyIdx < 0) {
+            return null;
+        }
+        int colon = json.indexOf(':', keyIdx + key.length());
+        if (colon < 0) {
+            return null;
+        }
+        int startQuote = json.indexOf('"', colon + 1);
+        if (startQuote < 0) {
+            return null;
+        }
+        StringBuilder value = new StringBuilder();
+        for (int i = startQuote + 1; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (c == '\\' && i + 1 < json.length()) {
+                char next = json.charAt(i + 1);
+                if (next == '"' || next == '\\') {
+                    value.append(next);
+                    i++;
+                    continue;
+                }
+            }
+            if (c == '"') {
+                break;
+            }
+            value.append(c);
+        }
+        return value.toString();
     }
 
     // ========== 自定义协议消息处理方法 ==========
@@ -331,15 +397,9 @@ public class CustomMessageHandler {
      */
     private void sendCustomResponse(@NotNull ChannelHandlerContext ctx, @NotNull String type, @NotNull String data) {
         try {
-            byte[] dataBytes = data.getBytes(StandardCharsets.UTF_8);
-            byte typeByte = getCustomMessageTypeByte(type);
-
-            ByteBuf response = ctx.alloc().buffer(4 + 1 + dataBytes.length);
-            response.writeInt(1 + dataBytes.length); // 消息长度
-            response.writeByte(typeByte); // 消息类型
-            response.writeBytes(dataBytes); // 消息数据
-            ctx.writeAndFlush(response);
-
+            String json = "{\"type\":\"" + type + "\",\"data\":\"" + data.replace("\\", "\\\\").replace("\"", "\\\"")
+                    + "\"}";
+            ctx.writeAndFlush(json);
         } catch (Exception e) {
             log.error("❌ Error sending custom response", e);
         }
@@ -389,24 +449,21 @@ public class CustomMessageHandler {
     /**
      * 发送错误响应
      */
-    private void sendErrorResponse(@NotNull ChannelHandlerContext ctx, @NotNull String errorMessage) {
+    private void sendErrorResponse(@NotNull ChannelHandlerContext ctx, @NotNull Throwable error) {
         try {
-            sendCustomResponse(ctx, "ERROR", errorMessage);
+            String json = new String(exceptionSupport.toErrorPayload("CUSTOM", error), StandardCharsets.UTF_8);
+            sendCustomResponse(ctx, "ERROR", json);
         } catch (Exception e) {
             log.error("❌ Failed to send error response to Custom client: {}", ctx.channel().remoteAddress(), e);
         }
     }
 
-    /**
-     * 处理错误
-     */
     private void handleError(@NotNull NetworkMessageEvent event, @NotNull Exception error) {
         log.error("🔴 Error handling Custom message: {}", event.getEventId(), error);
-
         try {
             ChannelHandlerContext ctx = event.getChannelContext();
             if (ctx != null && ctx.channel().isActive()) {
-                sendErrorResponse(ctx, "Internal server error");
+                sendErrorResponse(ctx, error);
             }
         } catch (Exception e) {
             log.error("❌ Failed to send error response to Custom client", e);

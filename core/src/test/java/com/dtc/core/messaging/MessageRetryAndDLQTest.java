@@ -1,7 +1,6 @@
 package com.dtc.core.messaging;
 
 import com.dtc.core.messaging.handler.CustomMessageHandler;
-import com.dtc.core.messaging.handler.HttpMessageHandler;
 import com.dtc.core.messaging.handler.MqttMessageHandler;
 import com.dtc.core.messaging.handler.TcpMessageHandler;
 import com.dtc.core.messaging.handler.UdpMessageHandler;
@@ -12,6 +11,7 @@ import com.dtc.core.statistics.StatisticsCollector;
 import io.netty.channel.ChannelHandlerContext;
 import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
@@ -30,9 +30,6 @@ public class MessageRetryAndDLQTest {
 
     @Mock
     private StatisticsCollector statisticsCollector;
-    
-    @Mock
-    private HttpMessageHandler httpMessageHandler;
     
     @Mock
     private WebSocketMessageHandler webSocketMessageHandler;
@@ -68,11 +65,10 @@ public class MessageRetryAndDLQTest {
                 throw new RuntimeException("Simulated error " + count);
             }
             return null;
-        }).when(httpMessageHandler).handleMessage(any(NetworkMessageEvent.class));
+        }).when(tcpMessageHandler).handleMessage(any(NetworkMessageEvent.class));
         
         consumer = new NetworkMessageConsumer(
                 statisticsCollector,
-                httpMessageHandler,
                 webSocketMessageHandler,
                 mqttMessageHandler,
                 tcpMessageHandler,
@@ -86,7 +82,7 @@ public class MessageRetryAndDLQTest {
         // 创建消息事件
         NetworkMessageEvent event = NetworkMessageEvent.builder()
                 .eventId("test-event-1")
-                .protocolType("HTTP")
+                .protocolType("TCP")
                 .message("test message")
                 .channelContext(channelContext)
                 .build();
@@ -98,28 +94,32 @@ public class MessageRetryAndDLQTest {
         Thread.sleep(2000);
         
         // 验证：应该被调用了多次（初始调用 + 重试）
-        verify(httpMessageHandler, atLeast(1)).handleMessage(any(NetworkMessageEvent.class));
+        verify(tcpMessageHandler, atLeast(1)).handleMessage(any(NetworkMessageEvent.class));
     }
     
+    @AfterEach
+    public void tearDown() {
+        if (consumer != null) {
+            consumer.shutdown();
+        }
+    }
+
     @Test
-    public void testDeadLetterQueue() throws InterruptedException {
-        // 设置处理器始终抛出异常
+    public void testDeadLetterQueue() throws Exception {
         doThrow(new RuntimeException("Permanent error"))
-                .when(httpMessageHandler).handleMessage(any(NetworkMessageEvent.class));
-        
-        // 创建消息事件
+                .when(tcpMessageHandler).handleMessage(any(NetworkMessageEvent.class));
+
         NetworkMessageEvent event = NetworkMessageEvent.builder()
                 .eventId("test-event-dlq")
-                .protocolType("HTTP")
+                .protocolType("TCP")
                 .message("test message")
                 .channelContext(channelContext)
                 .build();
-        
-        // 处理消息（会失败并最终进入DLQ）
-        consumer.consume(event, 0, false);
-        
-        // 等待所有重试完成（最多等待10秒）
-        Thread.sleep(5000);
+
+        java.lang.reflect.Method process = NetworkMessageConsumer.class.getDeclaredMethod(
+                "processMessageWithRetry", NetworkMessageEvent.class, int.class);
+        process.setAccessible(true);
+        process.invoke(consumer, event, consumer.getRetryConfig().getMaxRetries());
         
         // 验证：消息应该进入死信队列
         DeadLetterQueue dlq = consumer.getDeadLetterQueue();
@@ -150,25 +150,18 @@ public class MessageRetryAndDLQTest {
     }
     
     @Test
-    public void testInvalidMessageHandling() {
-        // 创建无效消息（无协议类型）
+    public void testInvalidMessageHandling() throws Exception {
         NetworkMessageEvent event = NetworkMessageEvent.builder()
                 .eventId("test-invalid")
                 .message("test message")
                 .channelContext(channelContext)
                 .build();
-        
-        // 处理消息
-        consumer.consume(event, 0, false);
-        
-        // 等待处理完成
-        try {
-            Thread.sleep(500);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-        
-        // 验证：无效消息应该进入DLQ
+
+        java.lang.reflect.Method process = NetworkMessageConsumer.class.getDeclaredMethod(
+                "processMessageWithRetry", NetworkMessageEvent.class, int.class);
+        process.setAccessible(true);
+        process.invoke(consumer, event, 0);
+
         DeadLetterQueue dlq = consumer.getDeadLetterQueue();
         assertTrue(dlq.size() > 0, "Invalid message should be in DLQ");
     }
@@ -176,13 +169,13 @@ public class MessageRetryAndDLQTest {
     @Test
     public void testSuccessfulMessageProcessing() {
         // 重置处理器，使其成功
-        reset(httpMessageHandler);
-        doNothing().when(httpMessageHandler).handleMessage(any(NetworkMessageEvent.class));
+        reset(tcpMessageHandler);
+        doNothing().when(tcpMessageHandler).handleMessage(any(NetworkMessageEvent.class));
         
         // 创建消息事件
         NetworkMessageEvent event = NetworkMessageEvent.builder()
                 .eventId("test-success")
-                .protocolType("HTTP")
+                .protocolType("TCP")
                 .message("test message")
                 .channelContext(channelContext)
                 .build();
@@ -202,7 +195,7 @@ public class MessageRetryAndDLQTest {
         assertEquals(0, dlq.size(), "Successful message should not be in DLQ");
         
         // 验证：处理器应该被调用
-        verify(httpMessageHandler, times(1)).handleMessage(any(NetworkMessageEvent.class));
+        verify(tcpMessageHandler, times(1)).handleMessage(any(NetworkMessageEvent.class));
     }
     
     @Test

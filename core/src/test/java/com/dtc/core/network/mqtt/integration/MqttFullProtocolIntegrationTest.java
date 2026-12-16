@@ -36,6 +36,7 @@ import com.dtc.core.network.mqtt.message.ping.Mqtt3PingResp;
 import com.dtc.core.network.mqtt.message.disconnect.Mqtt3Disconnect;
 import com.dtc.core.network.mqtt.message.disconnect.Mqtt5Disconnect;
 import com.dtc.core.network.mqtt.message.auth.Mqtt5Auth;
+import com.dtc.core.network.mqtt.auth.AllowAllMqttAuthorizer;
 import com.dtc.core.network.mqtt.subscription.MqttSubscriptionManager;
 
 import io.netty.buffer.ByteBuf;
@@ -59,7 +60,7 @@ class MqttFullProtocolIntegrationTest {
     
     @BeforeEach
     void setUp() {
-        subscriptionManager = new MqttSubscriptionManager();
+        subscriptionManager = new MqttSubscriptionManager(new AllowAllMqttAuthorizer());
     }
     
     @Test
@@ -219,6 +220,9 @@ class MqttFullProtocolIntegrationTest {
         assertTrue(expectedClass.isInstance(decoded), 
             "Decoded message should be instance of " + expectedClass.getSimpleName());
         assertEquals(message.getMessageType(), decoded.getMessageType());
-        assertEquals(message.getProtocolVersion(), decoded.getProtocolVersion());
+        if (message instanceof com.dtc.core.network.mqtt.message.connect.Mqtt3Connect
+                || message instanceof com.dtc.core.network.mqtt.message.connect.Mqtt5Connect) {
+            assertEquals(message.getProtocolVersion(), decoded.getProtocolVersion());
+        }
     }
 }

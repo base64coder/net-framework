@@ -1,15 +1,14 @@
 package com.dtc.core.bootstrap.ioc;
 
-import com.dtc.framework.context.AnnotationConfigApplicationContext;
-import com.dtc.framework.context.ApplicationContext;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.*;
+import com.dtc.core.lifecycle.LifecycleManager;
+import com.google.inject.Guice;
 
-/**
- * 生命周期模块测试
- */
 @DisplayName("生命周期模块测试")
 public class LifecycleModuleTest {
 
@@ -17,12 +16,11 @@ public class LifecycleModuleTest {
     @DisplayName("测试生命周期模块配置")
     void testLifecycleModuleConfiguration() {
         LifecycleModule module = new LifecycleModule();
-        
         assertNotNull(module);
-        
+
         assertDoesNotThrow(() -> {
-            ApplicationContext context = new AnnotationConfigApplicationContext(module);
-            assertNotNull(context);
+            LifecycleManager manager = Guice.createInjector(module).getInstance(LifecycleManager.class);
+            assertNotNull(manager);
         });
     }
 }

@@ -1,0 +1,12 @@
+package com.dtc.core.network.tcp;
+
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
+
+public class BadBlockingHandler extends ChannelInboundHandlerAdapter {
+    @Override
+    public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
+        Thread.sleep(50);
+        ctx.fireChannelRead(msg);
+    }
+}

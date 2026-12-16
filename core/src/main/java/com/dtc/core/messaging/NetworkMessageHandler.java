@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.dtc.api.annotations.NotNull;
+import com.dtc.api.annotations.Nullable;
 import com.dtc.core.serialization.ProtobufSerializer;
 import com.google.protobuf.Message;
 
@@ -36,21 +37,30 @@ public class NetworkMessageHandler {
     }
 
     /**
-     * 处理接收到的消息
-     * 
-     * @param message 接收到的消息
-     * @return 是否处理成功
+     * 处理 Protobuf 消息（协议类型未知时使用 {@code UNKNOWN}，勿假定 TCP）。
      */
     public boolean handleMessage(@NotNull Message message) {
+        return handleMessage(message, null);
+    }
+
+    /**
+     * 处理 Protobuf 消息并发布到队列。
+     *
+     * @param message      Protobuf 消息体
+     * @param protocolType 来源协议（如 TCP、HTTP）；为 null 或空时使用 {@code UNKNOWN}
+     * @return 是否入队成功
+     */
+    public boolean handleMessage(@NotNull Message message, @Nullable String protocolType) {
         try {
             receivedCount.incrementAndGet();
 
             log.debug("Handling message: {} (size: {} bytes)", message.getClass().getSimpleName(),
                     message.getSerializedSize());
 
-            // 创建网络消息事件并放入队列
+            String protocol = resolveProtocolType(protocolType);
+
             NetworkMessageEvent event = NetworkMessageEvent.builder()
-                    .protocolType("tcp") // 默认协议类型
+                    .protocolType(protocol)
                     .message(message)
                     .messageType(message.getClass().getSimpleName())
                     .messageSize(message.getSerializedSize())
@@ -72,6 +82,14 @@ public class NetworkMessageHandler {
         }
     }
 
+    @NotNull
+    private static String resolveProtocolType(@Nullable String protocolType) {
+        if (protocolType == null || protocolType.isBlank()) {
+            return "UNKNOWN";
+        }
+        return protocolType;
+    }
+
     /**
      * 处理原始字节数据
      * 
@@ -86,7 +104,7 @@ public class NetworkMessageHandler {
 
             // 创建网络消息事件并放入队列
             NetworkMessageEvent event = NetworkMessageEvent.builder()
-                    .protocolType("custom") // 原始数据默认为custom协议
+                    .protocolType("Custom")
                     .message(data)
                     .messageType("RawData")
                     .messageSize(data.length)

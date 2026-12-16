@@ -27,10 +27,28 @@ public class GrpcTcpProtocolHandler extends TcpProtocolHandler {
     private static final Logger log = LoggerFactory.getLogger(GrpcTcpProtocolHandler.class);
 
     private Server grpcServer;
+    private volatile boolean autoStartServer = false;
+    private int grpcPort = 9090;
     private final ConcurrentHashMap<String, ChannelHandlerContext> grpcConnections = new ConcurrentHashMap<>();
 
     public GrpcTcpProtocolHandler() {
         log.info("Creating gRPC TCP Protocol Handler instance");
+    }
+
+    public boolean isAutoStartServer() {
+        return autoStartServer;
+    }
+
+    public void setAutoStartServer(boolean autoStartServer) {
+        this.autoStartServer = autoStartServer;
+    }
+
+    public int getGrpcPort() {
+        return grpcPort;
+    }
+
+    public void setGrpcPort(int grpcPort) {
+        this.grpcPort = grpcPort;
     }
 
     @Override
@@ -38,8 +56,10 @@ public class GrpcTcpProtocolHandler extends TcpProtocolHandler {
         log.info("gRPC client connected: {} from {}", clientId, ctx.channel().remoteAddress());
         grpcConnections.put(clientId, ctx);
 
-        // 启动 gRPC 服务器，如果尚未启动
-        startGrpcServer();
+        // 默认禁用隐式启动 9090 gRPC Server，仅在显式开启时自动启动，避免劫持端口
+        if (autoStartServer) {
+            startGrpcServer();
+        }
     }
 
     @Override
@@ -64,7 +84,11 @@ public class GrpcTcpProtocolHandler extends TcpProtocolHandler {
 
     @Override
     public void handleException(@NotNull ChannelHandlerContext ctx, @NotNull Throwable cause) {
-        log.error("gRPC protocol error from client: {}", ctx.channel().remoteAddress(), cause);
+        if (com.dtc.core.network.netty.ChannelExceptions.isBenignClientDisconnect(cause)) {
+            log.debug("gRPC client disconnected: {}", ctx.channel().remoteAddress());
+        } else {
+            log.error("gRPC protocol error from client: {}", ctx.channel().remoteAddress(), cause);
+        }
     }
 
     @Override
@@ -86,26 +110,19 @@ public class GrpcTcpProtocolHandler extends TcpProtocolHandler {
     }
 
     /**
-     * 启动 gRPC 服务器
+     * 显式启动 gRPC 服务器（默认不自动触发）。
      */
-    private void startGrpcServer() {
+    public synchronized void startGrpcServer() {
         if (grpcServer == null || grpcServer.isShutdown()) {
             try {
-                grpcServer = ServerBuilder.forPort(9090)
+                grpcServer = ServerBuilder.forPort(grpcPort)
                         .addService(new TcpGrpcService())
                         .build()
                         .start();
 
-                log.info("gRPC server started on port 9090");
-
-                // 添加关闭钩子
-                Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-                    log.info("Shutting down gRPC server...");
-                    grpcServer.shutdown();
-                }));
-
+                log.info("gRPC server started on port {}", grpcPort);
             } catch (IOException e) {
-                log.error("Failed to start gRPC server", e);
+                log.error("Failed to start gRPC server on port {}", grpcPort, e);
             }
         }
     }

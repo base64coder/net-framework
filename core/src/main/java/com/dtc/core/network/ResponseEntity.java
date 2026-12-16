@@ -6,11 +6,13 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 import com.dtc.api.annotations.NotNull;
 import com.dtc.api.annotations.Nullable;
-import com.dtc.core.web.response.BusinessCode;
+import com.dtc.core.network.BusinessCode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 /**
@@ -596,6 +598,92 @@ public class ResponseEntity<T> implements Serializable {
             .statusMessage(statusMessage)
             .body(body)
             .build();
+    }
+
+    /**
+     * 按业务码构造响应；{@code message} 固定为 {@link BusinessCode#getMessageKey()}，供国际化层解析。
+     * <p>HTTP {@code statusCode} 与业务码对齐；{@link BusinessCode#PARTIAL_SUCCESS} 使用 HTTP 200，
+     * 避免将业务码 505 误作 HTTP 505（HTTP 505 表示「HTTP 版本不支持」）。
+     */
+    @NotNull
+    public static <T> ResponseEntity<T> of(@NotNull BusinessCode businessCode, @Nullable T body) {
+        Builder<T> builder = new Builder<>();
+        applyHttpLayerFromBusinessCode(builder, businessCode);
+        return builder
+                .body(body)
+                .businessCode(businessCode.getCode())
+                .message(businessCode.getMessageKey())
+                .build();
+    }
+
+    /**
+     * 按业务码构造响应（无 body），语义同 {@link #of(BusinessCode, Object)}。
+     */
+    @NotNull
+    public static <T> ResponseEntity<T> of(@NotNull BusinessCode businessCode) {
+        return of(businessCode, null);
+    }
+
+    /**
+     * 有值时 {@link #ok(Object)}，否则 {@link #of(BusinessCode)} 使用 {@link BusinessCode#NOT_FOUND}。
+     * <p>语义对齐 Spring {@code ResponseEntity#of(Optional)} 的常见用法。
+     */
+    @NotNull
+    public static <T> ResponseEntity<T> of(@NotNull Optional<? extends T> optional) {
+        Objects.requireNonNull(optional, "optional");
+        return optional.map(ResponseEntity::ok).orElseGet(() -> of(BusinessCode.NOT_FOUND));
+    }
+
+    /**
+     * 有值时 {@link #ok(Object)}，否则使用指定的 {@code ifEmpty} 业务码构造响应。
+     */
+    @NotNull
+    public static <T> ResponseEntity<T> of(@NotNull Optional<? extends T> optional, @NotNull BusinessCode ifEmpty) {
+        Objects.requireNonNull(optional, "optional");
+        Objects.requireNonNull(ifEmpty, "ifEmpty");
+        return optional.map(ResponseEntity::ok).orElseGet(() -> of(ifEmpty));
+    }
+
+    /**
+     * 部分成功（批量/导入等）；HTTP 200，业务码 {@link BusinessCode#PARTIAL_SUCCESS}，消息键为默认值。
+     */
+    @NotNull
+    public static <T> ResponseEntity<T> partialSuccess(@Nullable T body) {
+        return of(BusinessCode.PARTIAL_SUCCESS, body);
+    }
+
+    /**
+     * 部分成功；{@code messageKey} 为国际化消息键（非最终展示文案），业务码仍为 {@link BusinessCode#PARTIAL_SUCCESS}。
+     */
+    @NotNull
+    public static <T> ResponseEntity<T> partialSuccess(@NotNull String messageKey, @Nullable T body) {
+        Objects.requireNonNull(messageKey, "messageKey");
+        return new Builder<T>()
+                .ok()
+                .body(body)
+                .businessCode(BusinessCode.PARTIAL_SUCCESS.getCode())
+                .message(messageKey)
+                .build();
+    }
+
+    /**
+     * 根据业务码设置 HTTP 层（状态码与 reason），与 {@link Builder} 便捷方法保持一致。
+     */
+    private static <T> void applyHttpLayerFromBusinessCode(@NotNull Builder<T> builder,
+            @NotNull BusinessCode businessCode) {
+        switch (businessCode) {
+            case SUCCESS -> builder.ok();
+            case INVALID_PARAMETER, VALIDATION_ERROR -> builder.badRequest();
+            case UNAUTHORIZED -> builder.unauthorized();
+            case FORBIDDEN -> builder.forbidden();
+            case NOT_FOUND -> builder.notFound();
+            case METHOD_NOT_ALLOWED -> builder.methodNotAllowed();
+            case CONFLICT -> builder.conflict();
+            case INVALID_STATE -> builder.statusCode(422).statusMessage("Unprocessable Entity");
+            case INTERNAL_ERROR, DATABASE_ERROR -> builder.internalServerError();
+            case SERVICE_UNAVAILABLE -> builder.serviceUnavailable();
+            case PARTIAL_SUCCESS -> builder.ok();
+        }
     }
     
     // ========== Builder ==========

@@ -1,0 +1,61 @@
+syntax = "proto3";
+
+package com.dtc.net.cluster.rpc.proto;
+
+option java_multiple_files = true;
+option java_package = "com.dtc.net.cluster.rpc.proto";
+
+enum DownstreamType {
+  UNICAST_SESSION = 0;
+  UNICAST_USER_ALL_DEVICES = 1;
+  MULTICAST = 2;
+  BROADCAST = 3;
+  KICK_SESSION = 4;
+  KICK_USER_ALL_DEVICES = 5;
+  BIND_ROOM = 6;
+  UNBIND_ROOM = 7;
+}
+
+message UpstreamEnvelope {
+  int64 user_id = 1;
+  int64 tenant_id = 2;
+  repeated int64 org_ids = 3;
+  string app_code = 4;
+  repeated string roles = 5;
+  repeated string perms = 6;
+  string attrs_json = 7;
+  string client_type = 8;
+  string request_id = 9;
+  string session_id = 10;
+  string gate_id = 11;
+  uint32 module_id = 12;
+  uint32 cmd_id = 13;
+  uint32 seq_id = 14;
+  string client_ip = 15;
+  bytes payload = 16;
+  string raw_access_token = 17;
+}
+
+message DownstreamEnvelope {
+  DownstreamType type = 1;
+  repeated int64 target_uids = 2;
+  string target_session_id = 3;
+  string target_client_type = 4;
+  uint32 module_id = 5;
+  uint32 cmd_id = 6;
+  uint32 seq_id = 7;
+  uint32 flags = 8;
+  bytes payload = 9;
+  string room_node_id = 10;
+  string reason = 11;
+}
+
+message ControlAck {
+  bool accepted = 1;
+  string message = 2;
+}
+
+service GatewayTransportService {
+  rpc OpenStream(stream UpstreamEnvelope) returns (stream DownstreamEnvelope);
+  rpc PushDownstream(DownstreamEnvelope) returns (ControlAck);
+}

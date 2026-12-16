@@ -24,7 +24,7 @@ class ConfigurationServiceTest {
     void setUp() {
         MockitoAnnotations.openMocks(this);
         when(serverConfiguration.getServerName()).thenReturn("test-server");
-        configurationService = new ConfigurationService(serverConfiguration);
+        configurationService = new ConfigurationService(serverConfiguration, new ConfigurationRefreshRegistry(), false);
     }
 
     @Test
@@ -80,6 +80,14 @@ class ConfigurationServiceTest {
         assertEquals(2, all.size());
         assertEquals("value1", all.get("key1"));
         assertEquals("value2", all.get("key2"));
+    }
+
+    @Test
+    void toEnvironmentVariableNameConvertsDotsAndHyphens() {
+        assertEquals(
+                "DTC_SERVICES_TCP_KEEP_ALIVE",
+                ConfigurationService.toEnvironmentVariableName("dtc.services.tcp.keep-alive"));
+        assertEquals("DTC_SERVICES_TCP_PORT", ConfigurationService.toEnvironmentVariableName("dtc.services.tcp.port"));
     }
 
     @Test

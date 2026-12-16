@@ -27,6 +27,7 @@ import com.dtc.core.network.udp.UdpMessageHelper;
 import com.dtc.core.network.udp.UdpProtocolHandler;
 import com.dtc.core.statistics.StatisticsAware;
 
+import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.socket.DatagramPacket;
 import jakarta.inject.Inject;
@@ -427,20 +428,31 @@ public class UdpExtension extends StatisticsAware implements ExtensionMain, Prot
      * 创建网络消息事件
      */
     @NotNull
-    private NetworkMessageEvent createNetworkMessageEvent(@NotNull ChannelHandlerContext ctx, 
-                                                          @NotNull DatagramPacket packet) {
+    private NetworkMessageEvent createNetworkMessageEvent(@NotNull ChannelHandlerContext ctx,
+            @NotNull DatagramPacket packet) {
         String eventId = java.util.UUID.randomUUID().toString();
         InetSocketAddress sender = packet.sender();
         String clientId = sender != null ? generateClientId(sender) : null;
-        
+
+        byte[] payload = new byte[packet.content().readableBytes()];
+        packet.content().getBytes(packet.content().readerIndex(), payload);
+        InetSocketAddress recipient = packet.recipient();
+        if (recipient == null && sender != null) {
+            recipient = sender;
+        }
+        DatagramPacket safeCopy = new DatagramPacket(
+                Unpooled.wrappedBuffer(payload),
+                recipient != null ? recipient : sender,
+                sender);
+
         return NetworkMessageEvent.builder()
                 .eventId(eventId)
                 .protocolType("udp")
                 .clientId(clientId)
-                .message(packet)
+                .message(safeCopy)
                 .channelContext(ctx)
                 .sourceAddress(sender != null ? sender.toString() : UNKNOWN)
-                .messageSize(packet.content().readableBytes())
+                .messageSize(payload.length)
                 .messageType("DatagramPacket")
                 .isRequest(true)
                 .timestamp(System.currentTimeMillis())

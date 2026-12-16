@@ -1,0 +1,14 @@
+id: tcp-extension
+name: TCP Protocol Extension
+version: 1.0.0
+author: Network Service Template
+description: TCP protocol extension for reliable communication
+priority: 80
+start-priority: 800
+main-class: com.dtc.tcp.TcpExtension
+configuration:
+  enabled: true
+  port: "9999"
+  protocol-name: TCP
+  keep-alive: true
+  tcp-nodelay: true

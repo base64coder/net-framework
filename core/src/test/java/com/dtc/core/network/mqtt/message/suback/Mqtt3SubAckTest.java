@@ -64,6 +64,19 @@ class Mqtt3SubAckTest {
     }
     
     @Test
+    void testFailureReturnCodeRoundTrip() {
+        Mqtt3SubAck subAck = new Mqtt3SubAck(1, Arrays.asList(MqttQoS.FAILURE));
+
+        byte[] encoded = subAck.encode();
+        ByteBuf buffer = Unpooled.wrappedBuffer(encoded);
+        MqttMessage decoded = Mqtt3Decoder.decode(buffer);
+
+        assertNotNull(decoded);
+        assertTrue(decoded instanceof Mqtt3SubAck);
+        assertEquals(MqttQoS.FAILURE, ((Mqtt3SubAck) decoded).getGrantedQosLevels().get(0));
+    }
+
+    @Test
     void testAllQoSLevels() {
         for (MqttQoS qos : MqttQoS.values()) {
             Mqtt3SubAck subAck = new Mqtt3SubAck(1, Arrays.asList(qos));

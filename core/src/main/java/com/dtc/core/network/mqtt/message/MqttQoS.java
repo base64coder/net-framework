@@ -20,7 +20,10 @@ public enum MqttQoS {
     AT_LEAST_ONCE(1, "At least once"),
     
     /** QoS 2 - 恰好一次 (Exactly once) - 消息恰好送达一次，不会丢失也不会重复 */
-    EXACTLY_ONCE(2, "Exactly once");
+    EXACTLY_ONCE(2, "Exactly once"),
+
+    /** SUBACK 失败码 0x80（MQTT 3.1.1） */
+    FAILURE(0x80, "Failure");
     
     private static final MqttQoS[] VALUES = values();
     
@@ -40,7 +43,10 @@ public enum MqttQoS {
      */
     @Nullable
     public static MqttQoS valueOf(int value) {
-        if (value >= 0 && value < VALUES.length) {
+        if (value == FAILURE.value) {
+            return FAILURE;
+        }
+        if (value >= 0 && value < 3) {
             return VALUES[value];
         }
         return null;

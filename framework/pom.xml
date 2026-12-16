@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.dtc</groupId>
+        <artifactId>net-framework</artifactId>
+        <version>1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>framework</artifactId>
+    <packaging>pom</packaging>
+    <name>framework</name>
+    <description>框架层：注解、协议 SPI、集群通信与游戏网关面</description>
+
+    <modules>
+        <module>net-annotations</module>
+        <module>net-api</module>
+        <module>net-cluster</module>
+        <module>net-gateway</module>
+    </modules>
+</project>

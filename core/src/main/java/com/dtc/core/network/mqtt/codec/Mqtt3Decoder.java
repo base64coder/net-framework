@@ -480,11 +480,11 @@ public class Mqtt3Decoder {
         java.util.List<MqttQoS> grantedQosLevels = new java.util.ArrayList<>();
         for (int i = 0; i < qosCount; i++) {
             int qosValue = buffer.readUnsignedByte();
-            if (qosValue > 2) {
+            MqttQoS qos = MqttQoS.valueOf(qosValue);
+            if (qos == null) {
                 log.warn("Invalid QoS value in SUBACK: {}", qosValue);
                 return null;
             }
-            MqttQoS qos = MqttQoS.fromValue(qosValue);
             grantedQosLevels.add(qos);
         }
         

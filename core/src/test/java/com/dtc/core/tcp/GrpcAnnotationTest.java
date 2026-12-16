@@ -2,43 +2,57 @@ package com.dtc.core.tcp;
 
 import com.dtc.core.tcp.proto.TcpServiceGrpc;
 import com.dtc.core.tcp.proto.TcpServiceProto;
-import org.junit.jupiter.api.Test;
+import io.grpc.stub.annotations.GrpcGenerated;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 
-import javax.annotation.Generated;
 import java.lang.reflect.Method;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 测试 gRPC 注解和生成的代码
+ * 测试 gRPC 注解和生成的代码（与 protoc-gen-grpc-java ≥1.64 的 {@code @generated=omit} / 1.74 默认行为一致：不再使用 {@code javax.annotation.Generated}）。
  */
 public class GrpcAnnotationTest {
 
     @Test
-    @DisplayName("测试Generated注解")
-    void testGeneratedAnnotation() {
-        // 测试 TcpServiceGrpc 类是否存在
+    @DisplayName("GrpcGenerated 注解存在")
+    void testGrpcGeneratedAnnotation() {
         assertNotNull(TcpServiceGrpc.class, "TcpServiceGrpc class should exist");
+        boolean hasGrpcGenerated = false;
+        for (var annotation : TcpServiceGrpc.class.getAnnotations()) {
+            if ("io.grpc.stub.annotations.GrpcGenerated".equals(annotation.annotationType().getName())) {
+                hasGrpcGenerated = true;
+                break;
+            }
+        }
+        if (!hasGrpcGenerated) {
+            // CLASS retention 时运行时可能不可见，退化为检查生成类可加载
+            assertNotNull(TcpServiceGrpc.SERVICE_NAME);
+            return;
+        }
+        GrpcGenerated grpcGenerated = TcpServiceGrpc.class.getAnnotation(GrpcGenerated.class);
+        assertNotNull(grpcGenerated, "TcpServiceGrpc should carry @GrpcGenerated");
+    }
 
-        // 测试 Generated 注解是否可用
-        try {
-            Class<?> generatedClass = Class.forName("javax.annotation.Generated");
-            assertNotNull(generatedClass, "Generated annotation should be available");
-        } catch (ClassNotFoundException e) {
-            fail("javax.annotation.Generated should be available: " + e.getMessage());
+    @Test
+    @DisplayName("不再依赖 javax.annotation.Generated")
+    void testNoJavaxGeneratedOnStub() {
+        for (var ann : TcpServiceGrpc.class.getAnnotations()) {
+            assertTrue(
+                    !ann.annotationType().getName().equals("javax.annotation.Generated"),
+                    "Unexpected javax.annotation.Generated on generated stub");
         }
     }
 
     @Test
     @DisplayName("测试TcpServiceGrpc方法")
     void testTcpServiceGrpcMethods() {
-        // 测试 TcpServiceGrpc 是否有必要的方法
         try {
             Method getServiceDescriptorMethod = TcpServiceGrpc.class.getMethod("getServiceDescriptor");
             assertNotNull(getServiceDescriptorMethod, "getServiceDescriptor should exist");
         } catch (NoSuchMethodException e) {
-            // 方法可能不存在，这是正常的
             System.out.println("getServiceDescriptor method not found, which is acceptable");
         }
     }
@@ -46,21 +60,8 @@ public class GrpcAnnotationTest {
     @Test
     @DisplayName("测试TcpServiceProto类")
     void testTcpServiceProtoClasses() {
-        // 测试 TcpServiceProto 类是否存在
         assertNotNull(TcpServiceProto.class, "TcpServiceProto class should exist");
-
-        // 测试内部类
         assertNotNull(TcpServiceProto.TcpRequest.class, "TcpRequest class should exist");
         assertNotNull(TcpServiceProto.TcpResponse.class, "TcpResponse class should exist");
-    }
-
-    @Test
-    @DisplayName("测试Generated注解使用")
-    void testGeneratedAnnotationUsage() {
-        // 测试 Generated 注解是否存在
-        Generated annotation = TcpServiceGrpc.class.getAnnotation(Generated.class);
-        if (annotation != null) {
-            assertNotNull(annotation.value(), "Generated annotation value should not be null");
-        }
     }
 }

@@ -1,0 +1,13 @@
+package com.dtc.core.bootstrap.ioc;
+
+import com.google.inject.AbstractModule;
+import com.google.inject.matcher.Matchers;
+import org.aopalliance.intercept.MethodInterceptor;
+
+public class BadGuiceAopModule extends AbstractModule {
+    @Override
+    protected void configure() {
+        MethodInterceptor interceptor = invocation -> invocation.proceed();
+        bindInterceptor(Matchers.any(), Matchers.any(), interceptor);
+    }
+}

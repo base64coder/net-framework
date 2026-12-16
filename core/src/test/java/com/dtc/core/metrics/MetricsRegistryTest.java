@@ -134,5 +134,22 @@ public class MetricsRegistryTest {
         
         assertEquals((long) threadCount * incrementsPerThread, registry.getCounter("concurrent.counter").get());
     }
+
+    @Test
+    @DisplayName("测试 Micrometer Timer 与 Prometheus 文本导出")
+    void testMicrometerTimerAndPrometheusScrape() {
+        registry.incrementCounter("dtc.packets.in", 42);
+        registry.setGauge("dtc.connections.active", 7);
+        registry.recordTimerMs("dtc.request.latency", 12, "protocol", "TCP");
+
+        assertNotNull(registry.getMeterRegistry());
+        String prometheusText = registry.scrapePrometheus();
+        assertNotNull(prometheusText);
+        assertFalse(prometheusText.isBlank());
+        assertTrue(prometheusText.contains("netty_direct_memory_used_bytes"),
+                "Prometheus output should expose Netty direct memory gauge");
+        assertTrue(prometheusText.contains("dtc_connections_active"),
+                "Prometheus output should expose custom gauges");
+    }
 }
 

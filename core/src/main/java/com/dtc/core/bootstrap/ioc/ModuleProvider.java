@@ -1,17 +1,14 @@
 package com.dtc.core.bootstrap.ioc;
 
-import com.dtc.framework.beans.module.Module;
 import java.util.Collection;
 
+import com.google.inject.Module;
+
 /**
- * 模块提供者接口
- * 用于通过 ServiceLoader 动态加载模块
+ * 通过 {@link java.util.ServiceLoader} 动态追加 Guice {@link Module}。
  */
 public interface ModuleProvider {
-    /**
-     * 获取模块集合
-     * @return 模块列表
-     */
-    Collection<Module> getModules();
+
+    Collection<? extends Module> getModules();
 }
 

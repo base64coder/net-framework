@@ -2,6 +2,9 @@ package com.dtc.core.network.mqtt;
 
 import com.dtc.api.annotations.NotNull;
 import com.dtc.api.annotations.Nullable;
+import com.dtc.core.network.mqtt.message.disconnect.Mqtt3Disconnect;
+
+import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -124,8 +127,7 @@ public class MqttConnectionManager {
             try {
                 ChannelHandlerContext ctx = activeConnections.get(clientId);
                 if (ctx != null && ctx.channel().isActive()) {
-                    // 发送断开连接消息
-                    sendDisconnectMessage(ctx, clientId);
+                    sendDisconnectMessage(ctx);
                     ctx.close();
                 }
             } catch (Exception e) {
@@ -138,15 +140,15 @@ public class MqttConnectionManager {
     }
 
     /**
-     * 发送断开连接消息
+     * 向客户端写出 MQTT DISCONNECT（P3）。
      */
-    private void sendDisconnectMessage(@NotNull ChannelHandlerContext ctx, @NotNull String clientId) {
+    public void sendDisconnectMessage(@NotNull ChannelHandlerContext ctx) {
         try {
-            // 发送 MQTT DISCONNECT 消息
-            log.debug("Sending disconnect message to client: {}", clientId);
-            // 可以通过路由管理器实现断开连接消息的发送逻辑
+            Mqtt3Disconnect disconnect = new Mqtt3Disconnect();
+            ctx.writeAndFlush(Unpooled.wrappedBuffer(disconnect.encode()));
+            log.debug("DISCONNECT sent to {}", ctx.channel().remoteAddress());
         } catch (Exception e) {
-            log.warn("Failed to send disconnect message to client: {}", clientId, e);
+            log.warn("Failed to send DISCONNECT to {}", ctx.channel().remoteAddress(), e);
         }
     }
 }

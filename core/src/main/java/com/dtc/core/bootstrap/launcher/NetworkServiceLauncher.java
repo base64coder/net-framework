@@ -2,11 +2,11 @@ package com.dtc.core.bootstrap.launcher;
 
 import com.dtc.api.annotations.NotNull;
 import com.dtc.core.bootstrap.config.ServerConfiguration;
-import com.dtc.core.extensions.ExtensionBootstrap;
 import com.dtc.core.extensions.ExtensionManager;
 import com.dtc.core.network.netty.NettyBootstrap;
-import com.dtc.framework.beans.annotation.Inject;
-import com.dtc.framework.context.ApplicationContext;
+import com.dtc.core.network.netty.NettyServer;
+import jakarta.inject.Inject;
+import com.google.inject.Injector;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -24,9 +24,9 @@ public class NetworkServiceLauncher {
     private static final Logger log = LoggerFactory.getLogger(NetworkServiceLauncher.class);
 
     private final @NotNull ServerConfiguration configuration;
-    private final @NotNull ApplicationContext applicationContext;
+    private final @NotNull Injector injector;
     private final @NotNull NettyBootstrap nettyBootstrap;
-    private final @NotNull ExtensionBootstrap extensionBootstrap;
+    private final @NotNull NettyServer nettyServer;
     private final @NotNull ExtensionManager extensionManager;
     private final @NotNull StartupBanner startupBanner;
     private final @NotNull java.util.Set<StartupHook> startupHooks;
@@ -34,14 +34,14 @@ public class NetworkServiceLauncher {
     private volatile boolean started = false;
 
     @Inject
-    public NetworkServiceLauncher(@NotNull ServerConfiguration configuration, @NotNull ApplicationContext applicationContext,
-            @NotNull NettyBootstrap nettyBootstrap, @NotNull ExtensionBootstrap extensionBootstrap,
-            @NotNull ExtensionManager extensionManager, @NotNull StartupBanner startupBanner,
-            @NotNull java.util.Set<StartupHook> startupHooks) {
+    public NetworkServiceLauncher(@NotNull ServerConfiguration configuration, @NotNull Injector injector,
+            @NotNull NettyBootstrap nettyBootstrap, @NotNull NettyServer nettyServer,
+            @NotNull ExtensionManager extensionManager,
+            @NotNull StartupBanner startupBanner, @NotNull java.util.Set<StartupHook> startupHooks) {
         this.configuration = configuration;
-        this.applicationContext = applicationContext;
+        this.injector = injector;
         this.nettyBootstrap = nettyBootstrap;
-        this.extensionBootstrap = extensionBootstrap;
+        this.nettyServer = nettyServer;
         this.extensionManager = extensionManager;
         this.startupBanner = startupBanner;
         this.startupHooks = startupHooks;
@@ -74,13 +74,11 @@ public class NetworkServiceLauncher {
                 log.info("📡 启动 Netty 服务器...");
                 nettyBootstrap.startServer().join();
                 log.info("✅ Netty 服务器启动完成");
+                NetworkBindSummaryPrinter.printToConsole(nettyServer);
 
-                // 2. 启动扩展系统
-                log.info("🔌 启动扩展系统...");
-                extensionBootstrap.startExtensionSystem().join();
-                log.info("✅ 扩展系统启动完成");
+                // 注意：扩展系统已在 NetworkService.start() 中启动，这里不再重复启动
 
-                // 3. 执行启动钩子
+                // 2. 执行启动钩子
                 if (!startupHooks.isEmpty()) {
                     log.info("🪝 执行启动钩子...");
                     for (StartupHook hook : startupHooks) {
@@ -119,10 +117,9 @@ public class NetworkServiceLauncher {
 
         return CompletableFuture.runAsync(() -> {
             try {
-                // 1. 停止扩展系统
-                extensionBootstrap.stopExtensionSystem().join();
+                // 注意：扩展系统已在 NetworkService.stop() 中停止，这里不再重复停止
 
-                // 2. 停止Netty服务器
+                // 1. 停止Netty服务器
                 nettyBootstrap.stopServer().join();
 
                 started = false;
@@ -154,12 +151,10 @@ public class NetworkServiceLauncher {
     }
 
     /**
-     * 获取依赖注入容器
-     * 
-     * @return 应用上下文
+     * 获取 Guice 注入器。
      */
     @NotNull
-    public ApplicationContext getApplicationContext() {
-        return applicationContext;
+    public Injector getInjector() {
+        return injector;
     }
 }

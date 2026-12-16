@@ -29,9 +29,7 @@ public class CustomMessageHelper {
      */
     public void sendResponse(@NotNull ChannelHandlerContext ctx, @NotNull String response) {
         try {
-            ByteBuf buffer = ctx.alloc().buffer();
-            buffer.writeBytes(response.getBytes());
-            ctx.writeAndFlush(buffer);
+            ctx.writeAndFlush(response);
             log.debug("Sent Custom response: {}", response);
         } catch (Exception e) {
             log.error("Failed to send Custom response", e);

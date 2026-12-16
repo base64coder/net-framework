@@ -4,7 +4,7 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>com.dtc</groupId>
-        <artifactId>network-service-template</artifactId>
+        <artifactId>net-framework</artifactId>
         <version>1.0-SNAPSHOT</version>
     </parent>
 
@@ -27,21 +27,18 @@
     <dependencies>
         <dependency>
             <groupId>com.dtc</groupId>
-            <artifactId>api</artifactId>
-            <version>1.0-SNAPSHOT</version>
-            <scope>compile</scope>
+            <artifactId>net-api</artifactId>
+            <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>com.dtc</groupId>
             <artifactId>core</artifactId>
-            <version>1.0-SNAPSHOT</version>
-            <scope>compile</scope>
+            <version>${project.version}</version>
         </dependency>
     </dependencies>
 
     <modules>
         <module>custom-extension</module>
-        <module>http-extension</module>
         <module>mqtt-extension</module>
         <module>tcp-extension</module>
         <module>udp-extension</module>

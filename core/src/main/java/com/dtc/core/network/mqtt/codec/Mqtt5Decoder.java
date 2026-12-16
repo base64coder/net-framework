@@ -64,40 +64,34 @@ public class Mqtt5Decoder {
         }
         
         MqttMessageType type = MqttMessageType.valueOf(messageType);
-        
+        int payloadStart = buffer.readerIndex();
+
         try {
-            switch (type) {
-                case CONNECT:
-                    return decodeConnect(buffer, remainingLength);
-                case CONNACK:
-                    return decodeConnAck(buffer, remainingLength);
-                case PUBLISH:
-                    return decodePublish(buffer, fixedHeader, remainingLength);
-                case PUBACK:
-                    return decodePubAck(buffer, remainingLength);
-                case PUBREC:
-                    return decodePubRec(buffer, remainingLength);
-                case PUBREL:
-                    return decodePubRel(buffer, remainingLength);
-                case PUBCOMP:
-                    return decodePubComp(buffer, remainingLength);
-                case SUBSCRIBE:
-                    return decodeSubscribe(buffer, remainingLength);
-                case SUBACK:
-                    return decodeSubAck(buffer, remainingLength);
-                case UNSUBSCRIBE:
-                    return decodeUnsubscribe(buffer, remainingLength);
-                case UNSUBACK:
-                    return decodeUnsubAck(buffer, remainingLength);
-                case DISCONNECT:
-                    return decodeDisconnect(buffer, remainingLength);
-                case AUTH:
-                    return decodeAuth(buffer, remainingLength);
-                default:
+            MqttMessage decoded = switch (type) {
+                case CONNECT -> decodeConnect(buffer, remainingLength);
+                case CONNACK -> decodeConnAck(buffer, remainingLength);
+                case PUBLISH -> decodePublish(buffer, fixedHeader, remainingLength);
+                case PUBACK -> decodePubAck(buffer, remainingLength);
+                case PUBREC -> decodePubRec(buffer, remainingLength);
+                case PUBREL -> decodePubRel(buffer, remainingLength);
+                case PUBCOMP -> decodePubComp(buffer, remainingLength);
+                case SUBSCRIBE -> decodeSubscribe(buffer, remainingLength);
+                case SUBACK -> decodeSubAck(buffer, remainingLength);
+                case UNSUBSCRIBE -> decodeUnsubscribe(buffer, remainingLength);
+                case UNSUBACK -> decodeUnsubAck(buffer, remainingLength);
+                case DISCONNECT -> decodeDisconnect(buffer, remainingLength);
+                case AUTH -> decodeAuth(buffer, remainingLength);
+                default -> {
                     log.warn("Unsupported MQTT 5.0 message type: {}", type);
-                    return null;
+                    yield null;
+                }
+            };
+            if (decoded == null) {
+                buffer.readerIndex(payloadStart);
             }
+            return decoded;
         } catch (Exception e) {
+            buffer.readerIndex(payloadStart);
             log.error("Error decoding MQTT 5.0 message type: {}", type, e);
             return null;
         }
@@ -136,6 +130,9 @@ public class Mqtt5Decoder {
         
         // 读取 Properties
         Mqtt5Properties properties = decodeProperties(buffer);
+        if (properties == null) {
+            return null;
+        }
         
         // 读取 Client Identifier
         String clientId = MqttCodecUtil.readUtf8String(buffer);
@@ -202,6 +199,11 @@ public class Mqtt5Decoder {
      */
     @Nullable
     private static Mqtt5ConnAck decodeConnAck(@NotNull ByteBuf buffer, int remainingLength) {
+        if (remainingLength < 3) {
+            // MQTT 3.1.1 CONNACK 固定 2 字节；MQTT 5.0 至少含 Property Length
+            return null;
+        }
+        
         if (remainingLength < 2) {
             log.warn("Invalid CONNACK remaining length: {}", remainingLength);
             return null;
@@ -211,14 +213,13 @@ public class Mqtt5Decoder {
         boolean sessionPresent = (flags & 0x01) != 0;
         
         int reasonCodeValue = buffer.readUnsignedByte();
-        Mqtt5ReasonCode reasonCode = Mqtt5ReasonCode.fromValue(reasonCodeValue);
-        if (reasonCode == null) {
-            log.warn("Invalid reason code: {}", reasonCodeValue);
-            reasonCode = Mqtt5ReasonCode.UNSPECIFIED_ERROR;
-        }
+        Mqtt5ReasonCode reasonCode = Mqtt5ReasonCode.fromConnAckValue(reasonCodeValue);
         
         // 读取 Properties
         Mqtt5Properties properties = decodeProperties(buffer);
+        if (properties == null) {
+            return null;
+        }
         
         return new Mqtt5ConnAck(sessionPresent, reasonCode, properties);
     }
@@ -238,6 +239,8 @@ public class Mqtt5Decoder {
             return null;
         }
         
+        int varHeaderStart = buffer.readerIndex();
+
         // 读取 Topic Name
         String topic = MqttCodecUtil.readUtf8String(buffer);
         if (topic == null) {
@@ -257,15 +260,15 @@ public class Mqtt5Decoder {
         
         // 读取 Properties
         Mqtt5Properties properties = decodeProperties(buffer);
-        
-        // 读取 Payload
-        int payloadLength = remainingLength - 
-            (2 + topic.getBytes(java.nio.charset.StandardCharsets.UTF_8).length) -
-            (qos.getValue() > 0 ? 2 : 0) -
-            calculatePropertiesLength(properties);
-        
+        if (properties == null) {
+            return null;
+        }
+
+        int payloadLength = remainingLength - (buffer.readerIndex() - varHeaderStart);
+
         if (payloadLength < 0 || buffer.readableBytes() < payloadLength) {
-            log.warn("Invalid payload length in PUBLISH");
+            log.warn("Invalid payload length in PUBLISH: remaining={}, consumed={}, payload={}",
+                    remainingLength, buffer.readerIndex() - varHeaderStart, payloadLength);
             return null;
         }
         
@@ -292,12 +295,12 @@ public class Mqtt5Decoder {
         }
         
         int reasonCodeValue = buffer.readUnsignedByte();
-        Mqtt5ReasonCode reasonCode = Mqtt5ReasonCode.fromValue(reasonCodeValue);
-        if (reasonCode == null) {
-            reasonCode = Mqtt5ReasonCode.SUCCESS;
-        }
+        Mqtt5ReasonCode reasonCode = Mqtt5ReasonCode.fromPubAckValue(reasonCodeValue);
         
         Mqtt5Properties properties = decodeProperties(buffer);
+        if (properties == null) {
+            return null;
+        }
         
         return new Mqtt5PubAck(packetIdentifier, reasonCode, properties);
     }
@@ -320,6 +323,9 @@ public class Mqtt5Decoder {
         
         // 读取 Properties
         Mqtt5Properties properties = decodeProperties(buffer);
+        if (properties == null) {
+            return null;
+        }
         
         // 读取订阅列表
         List<Mqtt5Subscribe.SubscriptionRequest> subscriptions = new ArrayList<>();
@@ -372,15 +378,15 @@ public class Mqtt5Decoder {
         
         // 读取 Properties
         Mqtt5Properties properties = decodeProperties(buffer);
+        if (properties == null) {
+            return null;
+        }
         
         // 读取 Reason Codes
         List<Mqtt5ReasonCode> reasonCodes = new ArrayList<>();
         while (buffer.readableBytes() > 0) {
             int reasonCodeValue = buffer.readUnsignedByte();
-            Mqtt5ReasonCode reasonCode = Mqtt5ReasonCode.fromValue(reasonCodeValue);
-            if (reasonCode == null) {
-                reasonCode = Mqtt5ReasonCode.UNSPECIFIED_ERROR;
-            }
+            Mqtt5ReasonCode reasonCode = Mqtt5ReasonCode.fromSubAckValue(reasonCodeValue);
             reasonCodes.add(reasonCode);
         }
         
@@ -398,12 +404,12 @@ public class Mqtt5Decoder {
         }
         
         int reasonCodeValue = buffer.readUnsignedByte();
-        Mqtt5ReasonCode reasonCode = Mqtt5ReasonCode.fromValue(reasonCodeValue);
-        if (reasonCode == null) {
-            reasonCode = Mqtt5ReasonCode.NORMAL_DISCONNECTION;
-        }
+        Mqtt5ReasonCode reasonCode = Mqtt5ReasonCode.fromDisconnectValue(reasonCodeValue);
         
         Mqtt5Properties properties = decodeProperties(buffer);
+        if (properties == null) {
+            return null;
+        }
         
         return new Mqtt5Disconnect(reasonCode, properties);
     }
@@ -425,12 +431,12 @@ public class Mqtt5Decoder {
         }
         
         int reasonCodeValue = buffer.readUnsignedByte();
-        Mqtt5ReasonCode reasonCode = Mqtt5ReasonCode.fromValue(reasonCodeValue);
-        if (reasonCode == null) {
-            reasonCode = Mqtt5ReasonCode.SUCCESS;
-        }
+        Mqtt5ReasonCode reasonCode = Mqtt5ReasonCode.fromPubAckValue(reasonCodeValue);
         
         Mqtt5Properties properties = decodeProperties(buffer);
+        if (properties == null) {
+            return null;
+        }
         
         return new com.dtc.core.network.mqtt.message.publish.Mqtt5PubRec(packetIdentifier, reasonCode, properties);
     }
@@ -452,12 +458,12 @@ public class Mqtt5Decoder {
         }
         
         int reasonCodeValue = buffer.readUnsignedByte();
-        Mqtt5ReasonCode reasonCode = Mqtt5ReasonCode.fromValue(reasonCodeValue);
-        if (reasonCode == null) {
-            reasonCode = Mqtt5ReasonCode.SUCCESS;
-        }
+        Mqtt5ReasonCode reasonCode = Mqtt5ReasonCode.fromPubAckValue(reasonCodeValue);
         
         Mqtt5Properties properties = decodeProperties(buffer);
+        if (properties == null) {
+            return null;
+        }
         
         return new com.dtc.core.network.mqtt.message.publish.Mqtt5PubRel(packetIdentifier, reasonCode, properties);
     }
@@ -479,12 +485,12 @@ public class Mqtt5Decoder {
         }
         
         int reasonCodeValue = buffer.readUnsignedByte();
-        Mqtt5ReasonCode reasonCode = Mqtt5ReasonCode.fromValue(reasonCodeValue);
-        if (reasonCode == null) {
-            reasonCode = Mqtt5ReasonCode.SUCCESS;
-        }
+        Mqtt5ReasonCode reasonCode = Mqtt5ReasonCode.fromPubAckValue(reasonCodeValue);
         
         Mqtt5Properties properties = decodeProperties(buffer);
+        if (properties == null) {
+            return null;
+        }
         
         return new com.dtc.core.network.mqtt.message.publish.Mqtt5PubComp(packetIdentifier, reasonCode, properties);
     }
@@ -507,6 +513,9 @@ public class Mqtt5Decoder {
         
         // 读取 Properties
         Mqtt5Properties properties = decodeProperties(buffer);
+        if (properties == null) {
+            return null;
+        }
         
         // 读取主题过滤器列表
         List<String> topicFilters = new ArrayList<>();
@@ -532,6 +541,11 @@ public class Mqtt5Decoder {
      */
     @Nullable
     private static MqttMessage decodeUnsubAck(@NotNull ByteBuf buffer, int remainingLength) {
+        if (remainingLength == 2) {
+            // MQTT 3.1.1 UNSUBACK 仅含 Packet Identifier
+            return null;
+        }
+
         if (remainingLength < 2) {
             log.warn("Invalid UNSUBACK remaining length: {}", remainingLength);
             return null;
@@ -545,15 +559,15 @@ public class Mqtt5Decoder {
         
         // 读取 Properties
         Mqtt5Properties properties = decodeProperties(buffer);
+        if (properties == null) {
+            return null;
+        }
         
         // 读取 Reason Codes
         List<Mqtt5ReasonCode> reasonCodes = new ArrayList<>();
         while (buffer.readableBytes() > 0) {
             int reasonCodeValue = buffer.readUnsignedByte();
-            Mqtt5ReasonCode reasonCode = Mqtt5ReasonCode.fromValue(reasonCodeValue);
-            if (reasonCode == null) {
-                reasonCode = Mqtt5ReasonCode.SUCCESS;
-            }
+            Mqtt5ReasonCode reasonCode = Mqtt5ReasonCode.fromUnsubAckValue(reasonCodeValue);
             reasonCodes.add(reasonCode);
         }
         
@@ -571,12 +585,12 @@ public class Mqtt5Decoder {
         }
         
         int reasonCodeValue = buffer.readUnsignedByte();
-        Mqtt5ReasonCode reasonCode = Mqtt5ReasonCode.fromValue(reasonCodeValue);
-        if (reasonCode == null) {
-            reasonCode = Mqtt5ReasonCode.CONTINUE_AUTHENTICATION;
-        }
+        Mqtt5ReasonCode reasonCode = Mqtt5ReasonCode.fromAuthValue(reasonCodeValue);
         
         Mqtt5Properties properties = decodeProperties(buffer);
+        if (properties == null) {
+            return null;
+        }
         
         return new Mqtt5Auth(reasonCode, properties);
     }
@@ -584,17 +598,26 @@ public class Mqtt5Decoder {
     /**
      * 解码 Properties
      */
-    @NotNull
+    @Nullable
     private static Mqtt5Properties decodeProperties(@NotNull ByteBuf buffer) {
         Mqtt5Properties properties = new Mqtt5Properties();
-        
+
         if (buffer.readableBytes() < 1) {
             return properties;
         }
-        
+
+        int propsStart = buffer.readerIndex();
         int propertiesLength = MqttCodecUtil.readRemainingLength(buffer);
-        if (propertiesLength <= 0 || buffer.readableBytes() < propertiesLength) {
+        if (propertiesLength < 0) {
+            buffer.readerIndex(propsStart);
+            return null;
+        }
+        if (propertiesLength == 0) {
             return properties;
+        }
+        if (buffer.readableBytes() < propertiesLength) {
+            buffer.readerIndex(propsStart);
+            return null;
         }
         
         int endPos = buffer.readerIndex() + propertiesLength;
@@ -678,6 +701,9 @@ public class Mqtt5Decoder {
                 length += 2 + str.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
             } else if (prop.isBinaryValue()) {
                 length += 2 + prop.getBinaryValue().length;
+            } else if (prop.getValue() instanceof com.dtc.core.network.mqtt.message.mqtt5.Mqtt5UserProperty userProp) {
+                length += 2 + userProp.getKey().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+                length += 2 + userProp.getValue().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
             }
         }
         return length;

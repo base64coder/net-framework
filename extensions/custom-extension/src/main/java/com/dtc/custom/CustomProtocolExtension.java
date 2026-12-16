@@ -6,6 +6,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.dtc.api.ChannelAttributes;
 import com.dtc.api.ExtensionMain;
 import com.dtc.api.MessageHandler;
 import com.dtc.api.ProtocolExtension;
@@ -30,6 +31,8 @@ import com.dtc.core.statistics.StatisticsAware;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.util.ReferenceCounted;
+import io.netty.util.ReferenceCountUtil;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
@@ -153,6 +156,8 @@ public class CustomProtocolExtension extends StatisticsAware
     public void onConnect(@NotNull ChannelHandlerContext ctx, @NotNull String clientId) {
         log.info("Client {} connected to custom protocol", clientId);
 
+        ctx.channel().attr(ChannelAttributes.CLIENT_ID).setIfAbsent(clientId);
+
         // 保存活跃连接
         activeConnections.put(clientId, ctx);
     }
@@ -169,13 +174,15 @@ public class CustomProtocolExtension extends StatisticsAware
     public void onMessage(@NotNull ChannelHandlerContext ctx, @NotNull Object message) {
         log.debug("Custom protocol message received from client: {}", ctx.channel().remoteAddress());
 
+        boolean handedToQueue = false;
         try {
             // 处理自定义协议消息 - 通过 Disruptor 异步处理
             if (message != null) {
                 // 创建网络消息事件
                 NetworkMessageEvent event = createNetworkMessageEvent(ctx, message);
 
-                // 发布到 Disruptor 队列进行异步处理
+                // 发布到 Disruptor 队列进行异步处理（publish 返回 false 时队列内部已释放 message）
+                handedToQueue = true;
                 boolean published = messageQueue.publish(event);
                 if (published) {
                     log.debug("Custom protocol message published to Disruptor queue: {}", event.getEventId());
@@ -190,6 +197,10 @@ public class CustomProtocolExtension extends StatisticsAware
         } catch (Exception e) {
             log.error("Error handling Custom protocol message from client: {}", ctx.channel().remoteAddress(), e);
             sendErrorResponse(ctx, "Internal server error");
+        } finally {
+            if (!handedToQueue && message instanceof ReferenceCounted rc && rc.refCnt() > 0) {
+                ReferenceCountUtil.safeRelease(rc);
+            }
         }
     }
 
@@ -486,8 +497,10 @@ public class CustomProtocolExtension extends StatisticsAware
      */
     @NotNull
     private NetworkMessageEvent createNetworkMessageEvent(@NotNull ChannelHandlerContext ctx, @NotNull Object message) {
-        // 生成客户端ID
-        String clientId = "client-" + System.currentTimeMillis();
+        String clientId = ctx.channel().attr(ChannelAttributes.CLIENT_ID).get();
+        if (clientId == null || clientId.isBlank()) {
+            clientId = ctx.channel().id().asShortText();
+        }
 
         // 计算消息大小
         int messageSize = 0;
@@ -499,12 +512,16 @@ public class CustomProtocolExtension extends StatisticsAware
             messageSize = ((String) message).getBytes(StandardCharsets.UTF_8).length;
         }
 
+        String remoteAddress = ctx.channel().remoteAddress() != null
+                ? ctx.channel().remoteAddress().toString()
+                : "unknown";
+
         return NetworkMessageEvent.builder()
                 .protocolType("custom")
                 .clientId(clientId)
                 .message(message)
                 .channelContext(ctx)
-                .sourceAddress(ctx.channel().remoteAddress().toString())
+                .sourceAddress(remoteAddress)
                 .messageSize(messageSize)
                 .messageType("CUSTOM_MESSAGE")
                 .isRequest(true)

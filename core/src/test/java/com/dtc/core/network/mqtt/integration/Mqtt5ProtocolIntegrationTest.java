@@ -21,6 +21,7 @@ import com.dtc.core.network.mqtt.message.subscribe.Mqtt5Subscribe;
 import com.dtc.core.network.mqtt.message.suback.Mqtt5SubAck;
 import com.dtc.core.network.mqtt.message.unsubscribe.Mqtt5Unsubscribe;
 import com.dtc.core.network.mqtt.message.unsuback.Mqtt5UnsubAck;
+import com.dtc.core.network.mqtt.auth.AllowAllMqttAuthorizer;
 import com.dtc.core.network.mqtt.subscription.MqttSubscriptionManager;
 
 import io.netty.buffer.ByteBuf;
@@ -44,7 +45,7 @@ class Mqtt5ProtocolIntegrationTest {
     
     @BeforeEach
     void setUp() {
-        subscriptionManager = new MqttSubscriptionManager();
+        subscriptionManager = new MqttSubscriptionManager(new AllowAllMqttAuthorizer());
     }
     
     @Test

@@ -1,0 +1,10 @@
+<project>
+    <artifactId>core</artifactId>
+    <dependencies>
+        <dependency>
+            <groupId>com.dtc</groupId>
+            <artifactId>mqtt-extension</artifactId>
+            <version>1.0-SNAPSHOT</version>
+        </dependency>
+    </dependencies>
+</project>

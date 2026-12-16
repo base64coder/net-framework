@@ -1,0 +1,24 @@
+{
+  "mcpServers": {
+    "cursor-agent-orchestrator": {
+      "command": "D:\\dev\\nvm\\nodejs\\node.exe",
+      "args": [
+        "E:\\Projects\\plan-project\\AI\\cinaval-trio\\bin\\orchestrator-mcp.js"
+      ],
+      "env": {
+        "BRIDGE_SESSION_DIR": "C:\\Users\\Administrator\\.agent-orchestrator\\sessions"
+      }
+    },
+    "orchestrator-bridge": {
+      "command": "D:\\dev\\nvm\\nodejs\\node.exe",
+      "args": [
+        "E:\\Projects\\plan-project\\AI\\cinaval-trio\\bin\\bridge-mcp.js"
+      ],
+      "env": {
+        "BRIDGE_SESSION_DIR": "C:\\Users\\Administrator\\.agent-orchestrator\\sessions",
+        "BRIDGE_POLL_MS": "500",
+        "BRIDGE_TIMEOUT_MS": "1800000"
+      }
+    }
+  }
+}

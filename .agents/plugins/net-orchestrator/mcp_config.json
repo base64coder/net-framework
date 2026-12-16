@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "cursor-agent-orchestrator": {
+      "command": "D:\\dev\\nvm\\nodejs\\node.exe",
+      "args": [
+        "E:\\Projects\\plan-project\\AI\\cinaval-trio\\bin\\orchestrator-mcp.js"
+      ],
+      "env": {
+        "BRIDGE_SESSION_DIR": "C:\\Users\\Administrator\\.agent-orchestrator\\sessions"
+      }
+    }
+  }
+}

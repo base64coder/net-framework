@@ -13,6 +13,7 @@ import com.dtc.core.network.mqtt.message.publish.Mqtt3PubAck;
 import com.dtc.core.network.mqtt.message.ping.Mqtt3PingReq;
 import com.dtc.core.network.mqtt.message.ping.Mqtt3PingResp;
 import com.dtc.core.network.mqtt.message.disconnect.Mqtt3Disconnect;
+import com.dtc.core.network.mqtt.auth.AllowAllMqttAuthorizer;
 import com.dtc.core.network.mqtt.subscription.MqttSubscriptionManager;
 import com.dtc.core.network.mqtt.subscription.TopicMatcher;
 
@@ -37,7 +38,7 @@ class MqttProtocolIntegrationTest {
     
     @BeforeEach
     void setUp() {
-        subscriptionManager = new MqttSubscriptionManager();
+        subscriptionManager = new MqttSubscriptionManager(new AllowAllMqttAuthorizer());
     }
     
     @Test

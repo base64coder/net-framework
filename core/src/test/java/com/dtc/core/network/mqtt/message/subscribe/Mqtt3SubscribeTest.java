@@ -73,7 +73,8 @@ class Mqtt3SubscribeTest {
     
     @Test
     void testAllQoSLevels() {
-        for (MqttQoS qos : MqttQoS.values()) {
+        for (MqttQoS qos : java.util.List.of(
+                MqttQoS.AT_MOST_ONCE, MqttQoS.AT_LEAST_ONCE, MqttQoS.EXACTLY_ONCE)) {
             List<Mqtt3Subscribe.SubscriptionRequest> subscriptions = Arrays.asList(
                 new Mqtt3Subscribe.SubscriptionRequest("test/topic", qos)
             );

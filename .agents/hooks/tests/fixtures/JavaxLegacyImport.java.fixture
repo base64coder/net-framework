@@ -1,0 +1,12 @@
+package com.dtc.core.bootstrap.ioc;
+
+import javax.inject.Inject;
+import javax.annotation.PostConstruct;
+
+public class BadLegacyJavaxBean {
+    @Inject
+    public BadLegacyJavaxBean() {}
+
+    @PostConstruct
+    public void init() {}
+}

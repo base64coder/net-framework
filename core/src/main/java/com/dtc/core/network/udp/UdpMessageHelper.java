@@ -33,13 +33,17 @@ public class UdpMessageHelper {
     /**
      * 发送响应
      */
-    public void sendResponse(@NotNull ChannelHandlerContext ctx, 
-                            @NotNull InetSocketAddress recipient, 
-                            @NotNull String response) {
+    public void sendResponse(@NotNull ChannelHandlerContext ctx,
+            @NotNull InetSocketAddress recipient,
+            @NotNull String response) {
         try {
             ByteBuf buffer = ctx.alloc().buffer();
             buffer.writeBytes(response.getBytes(StandardCharsets.UTF_8));
-            DatagramPacket packet = new DatagramPacket(buffer, recipient);
+            InetSocketAddress sender = recipient;
+            if (ctx.channel().localAddress() instanceof InetSocketAddress local) {
+                sender = local;
+            }
+            DatagramPacket packet = new DatagramPacket(buffer, recipient, sender);
             ctx.writeAndFlush(packet);
             log.debug("Sent UDP response to {}: {}", recipient, response);
         } catch (Exception e) {
@@ -56,7 +60,11 @@ public class UdpMessageHelper {
         try {
             ByteBuf buffer = ctx.alloc().buffer();
             buffer.writeBytes(data);
-            DatagramPacket packet = new DatagramPacket(buffer, recipient);
+            InetSocketAddress sender = recipient;
+            if (ctx.channel().localAddress() instanceof InetSocketAddress local) {
+                sender = local;
+            }
+            DatagramPacket packet = new DatagramPacket(buffer, recipient, sender);
             ctx.writeAndFlush(packet);
             log.debug("Sent UDP binary data to {}: {} bytes", recipient, data.length);
         } catch (Exception e) {
@@ -73,7 +81,11 @@ public class UdpMessageHelper {
         try {
             ByteBuf buffer = ctx.alloc().buffer();
             buffer.writeBytes(message.getBytes(StandardCharsets.UTF_8));
-            DatagramPacket packet = new DatagramPacket(buffer, broadcastAddress);
+            InetSocketAddress sender = broadcastAddress;
+            if (ctx.channel().localAddress() instanceof InetSocketAddress local) {
+                sender = local;
+            }
+            DatagramPacket packet = new DatagramPacket(buffer, broadcastAddress, sender);
             ctx.writeAndFlush(packet);
             log.debug("Broadcasted UDP message to {}: {}", broadcastAddress, message);
         } catch (Exception e) {

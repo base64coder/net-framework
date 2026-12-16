@@ -4,7 +4,7 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>com.dtc</groupId>
-        <artifactId>network-service-template</artifactId>
+        <artifactId>net-framework</artifactId>
         <version>1.0-SNAPSHOT</version>
     </parent>
 
@@ -18,7 +18,7 @@
         <!-- API依赖 -->
         <dependency>
             <groupId>com.dtc</groupId>
-            <artifactId>api</artifactId>
+            <artifactId>net-api</artifactId>
             <version>${project.version}</version>
         </dependency>
 
@@ -28,43 +28,11 @@
             <artifactId>net-annotations</artifactId>
             <version>${project.version}</version>
         </dependency>
-
-        <!-- Net-Framework 依赖 -->
-        <dependency>
-            <groupId>com.dtc</groupId>
-            <artifactId>net-beans</artifactId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>com.dtc</groupId>
-            <artifactId>net-context</artifactId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>com.dtc</groupId>
-            <artifactId>net-web</artifactId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>com.dtc</groupId>
-            <artifactId>net-aop</artifactId>
-            <version>${project.version}</version>
-        </dependency>
-        <!-- AOP Alliance API - 使用反射加载，避免直接依赖 -->
-        <!-- 如果需要，可以手动安装到本地仓库：mvn install:install-file -Dfile=aopalliance-1.0.jar -DgroupId=org.aopalliance -DartifactId=aopalliance -Dversion=1.0 -Dpackaging=jar -->
-
+        <!-- net-beans / net-context / net-aop 已移除，迁移 Guice -->
         <!-- Jakarta EE 依赖 -->
         <dependency>
             <groupId>jakarta.inject</groupId>
             <artifactId>jakarta.inject-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>jakarta.servlet</groupId>
-            <artifactId>jakarta.servlet-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>jakarta.persistence</groupId>
-            <artifactId>jakarta.persistence-api</artifactId>
         </dependency>
         <dependency>
             <groupId>jakarta.validation</groupId>
@@ -80,17 +48,26 @@
         <dependency>
             <groupId>org.yaml</groupId>
             <artifactId>snakeyaml</artifactId>
-            <version>2.2</version>
-        </dependency>
-        <dependency>
-            <groupId>jakarta.transaction</groupId>
-            <artifactId>jakarta.transaction-api</artifactId>
         </dependency>
 
-        <!-- Netty网络框架 -->
+        <!-- Netty网络框架（含 Linux Epoll 自适应类） -->
         <dependency>
             <groupId>io.netty</groupId>
             <artifactId>netty-all</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-transport-classes-epoll</artifactId>
+        </dependency>
+
+        <!-- Micrometer / Prometheus 可观测指标 -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
         </dependency>
 
         <!-- 日志框架 -->
@@ -103,28 +80,11 @@
             <artifactId>logback-classic</artifactId>
         </dependency>
 
-        <!-- Google Guice 已替换为自研框架 -->
-        <!--
         <dependency>
             <groupId>com.google.inject</groupId>
             <artifactId>guice</artifactId>
-            <version>5.1.0</version>
         </dependency>
-        -->
         
-        <!-- JDBC支持 -->
-        <dependency>
-            <groupId>com.h2database</groupId>
-            <artifactId>h2</artifactId>
-            <version>2.2.224</version>
-        </dependency>
-
-        <!-- HikariCP 连接池 -->
-        <dependency>
-            <groupId>com.zaxxer</groupId>
-            <artifactId>HikariCP</artifactId>
-        </dependency>
-
         <!-- JSON处理 -->
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
@@ -149,11 +109,9 @@
             <artifactId>grpc-stub</artifactId>
         </dependency>
 
-        <!-- javax.annotation 支持 -->
         <dependency>
-            <groupId>javax.annotation</groupId>
-            <artifactId>javax.annotation-api</artifactId>
-            <version>1.3.2</version>
+            <groupId>jakarta.annotation</groupId>
+            <artifactId>jakarta.annotation-api</artifactId>
         </dependency>
         <dependency>
             <groupId>com.lmax</groupId>
@@ -188,8 +146,10 @@
                         com.google.protobuf:protoc:${protobuf.version}:exe:${os.detected.classifier}</protocArtifact>
                     <pluginId>grpc-java</pluginId>
                     <pluginArtifact>
-                        io.grpc:protoc-gen-grpc-java:1.50.2:exe:${os.detected.classifier}
+                        io.grpc:protoc-gen-grpc-java:${grpc.version}:exe:${os.detected.classifier}
                     </pluginArtifact>
+                    <!-- grpc 插件参数：-DprotocPluginParameter=@generated=omit -->
+                    <pluginParameter>@generated=omit</pluginParameter>
                 </configuration>
                 <executions>
                     <execution>
@@ -205,7 +165,7 @@
             <plugin>
                 <groupId>kr.motd.maven</groupId>
                 <artifactId>os-maven-plugin</artifactId>
-                <version>1.7.0</version>
+                <version>1.7.1</version>
                 <executions>
                     <execution>
                         <phase>initialize</phase>
@@ -214,6 +174,26 @@
                         </goals>
                     </execution>
                 </executions>
+            </plugin>
+
+            <!-- 避免增量编译与 protobuf 生成竞态导致 generated-sources 读失败 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <useIncrementalCompilation>false</useIncrementalCompilation>
+                </configuration>
+            </plugin>
+
+            <!-- 从仓库根目录启动：mvn exec:java -pl core -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.1.1</version>
+                <configuration>
+                    <mainClass>com.dtc.core.NetworkService</mainClass>
+                    <workingDirectory>${project.parent.basedir}</workingDirectory>
+                </configuration>
             </plugin>
 
             <plugin>
@@ -243,6 +223,63 @@
                                     <mainClass>com.dtc.core.NetworkService</mainClass>
                                 </transformer>
                             </transformers>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>0.8.11</version>
+                <executions>
+                    <execution>
+                        <id>prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>report-config-package</id>
+                        <phase>test</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                        <configuration>
+                            <includes>
+                                <include>com/dtc/core/bootstrap/config/**</include>
+                            </includes>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>check-config-coverage</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>check</goal>
+                        </goals>
+                        <configuration>
+                            <includes>
+                                <include>com/dtc/core/bootstrap/config/BootstrapConfigurationLoader</include>
+                                <include>com/dtc/core/bootstrap/config/YamlConfigurationSupport</include>
+                                <include>com/dtc/core/bootstrap/config/ConfigurationService</include>
+                                <include>com/dtc/core/bootstrap/config/ConfigurationValueDecryptor</include>
+                                <include>com/dtc/core/bootstrap/config/ConfigurationRefreshRegistry</include>
+                                <include>com/dtc/core/bootstrap/config/ExtensionDescriptorLoader</include>
+                                <include>com/dtc/core/bootstrap/config/ConfigurationPropertiesBinder</include>
+                                <include>com/dtc/core/bootstrap/config/ConfigurationExpressions</include>
+                            </includes>
+                            <rules>
+                                <rule>
+                                    <element>PACKAGE</element>
+                                    <limits>
+                                        <limit>
+                                            <counter>INSTRUCTION</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.95</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
+                            </rules>
                         </configuration>
                     </execution>
                 </executions>

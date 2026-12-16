@@ -1,0 +1,14 @@
+id: websocket-extension
+name: WebSocket Protocol Extension
+version: 1.0.0
+author: Network Service Template
+description: WebSocket protocol extension for real-time communication
+priority: 70
+start-priority: 700
+main-class: com.dtc.ws.WebSocketExtension
+configuration:
+  enabled: true
+  port: "8082"
+  protocol-name: WebSocket
+  max-frame-size: "65536"
+  ping-interval: "30"

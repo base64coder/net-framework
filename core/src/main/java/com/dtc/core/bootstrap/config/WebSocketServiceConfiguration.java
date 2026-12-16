@@ -1,19 +1,21 @@
 package com.dtc.core.bootstrap.config;
 
 import com.dtc.api.annotations.NotNull;
-import com.dtc.framework.beans.annotation.Component;
-import com.dtc.framework.beans.annotation.ConfigurationProperties;
+import com.dtc.framework.annotations.Component;
+import com.dtc.framework.annotations.ConfigurationProperties;
+import com.dtc.framework.annotations.RefreshScope;
 
 /**
  * WebSocket 服务配置
  * 
  * @ConfigurationProperties(prefix = "dtc.services.websocket")
  */
+@RefreshScope
 @ConfigurationProperties(prefix = "dtc.services.websocket")
 @Component
 public class WebSocketServiceConfiguration {
     
-    private int port = 8081;
+    private int port = 8082;
     private String host = "0.0.0.0";
     private boolean enabled = true;
     private int maxFrameSize = 65536;

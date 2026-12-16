@@ -2,11 +2,13 @@ package com.dtc.core.network.mqtt.subscription;
 
 import com.dtc.api.annotations.NotNull;
 import com.dtc.api.annotations.Nullable;
+import com.dtc.core.network.mqtt.auth.MqttAuthorizer;
 import com.dtc.core.network.mqtt.message.MqttQoS;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,9 +25,16 @@ import java.util.concurrent.ConcurrentHashMap;
 public class MqttSubscriptionManager {
     
     private static final Logger log = LoggerFactory.getLogger(MqttSubscriptionManager.class);
-    
+
+    private final MqttAuthorizer authorizer;
+
     // 客户端ID -> 订阅列表
     private final Map<String, Set<MqttSubscription>> clientSubscriptions = new ConcurrentHashMap<>();
+
+    @Inject
+    public MqttSubscriptionManager(@NotNull MqttAuthorizer authorizer) {
+        this.authorizer = authorizer;
+    }
     
     // 主题过滤器 -> 订阅列表（用于快速查找）
     private final Map<String, Set<MqttSubscription>> topicSubscriptions = new ConcurrentHashMap<>();
@@ -40,10 +49,19 @@ public class MqttSubscriptionManager {
      */
     @NotNull
     public MqttQoS subscribe(@NotNull String clientId, @NotNull String topicFilter, @NotNull MqttQoS qos) {
+        if (!TopicMatcher.isClientSubscriptionAllowed(topicFilter)) {
+            log.warn("Rejected subscription to reserved or invalid filter: {}", topicFilter);
+            return MqttQoS.FAILURE;
+        }
+        if (!authorizer.authorizeSubscribe(clientId, topicFilter)) {
+            log.warn("ACL denied subscribe client={} filter={}", clientId, topicFilter);
+            return MqttQoS.FAILURE;
+        }
+
         // 验证主题过滤器
         if (!TopicMatcher.isValidTopicFilter(topicFilter)) {
             log.warn("Invalid topic filter: {}", topicFilter);
-            return MqttQoS.AT_MOST_ONCE; // 返回最低 QoS
+            return MqttQoS.FAILURE;
         }
         
         MqttSubscription subscription = new MqttSubscription(clientId, topicFilter, qos);
@@ -98,6 +116,16 @@ public class MqttSubscriptionManager {
         return removed;
     }
     
+    /**
+     * 恢复持久会话订阅（Clean Session=false 重连）。
+     */
+    public void restoreClientSubscriptions(@NotNull String clientId, @NotNull List<MqttSubscription> subscriptions) {
+        for (MqttSubscription subscription : subscriptions) {
+            subscribe(clientId, subscription.getTopicFilter(), subscription.getRequestedQos());
+        }
+        log.debug("Restored {} subscriptions for client {}", subscriptions.size(), clientId);
+    }
+
     /**
      * 取消客户端的所有订阅
      * 

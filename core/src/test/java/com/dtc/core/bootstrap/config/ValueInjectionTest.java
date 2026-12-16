@@ -1,84 +1,50 @@
 package com.dtc.core.bootstrap.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import com.dtc.annotations.ioc.Value;
-import com.dtc.framework.beans.annotation.Component;
-import com.dtc.framework.context.AnnotationConfigApplicationContext;
-
 /**
- * @Value 注解注入测试
+ * {@code @Value("${...}")} 等价能力：{@link ConfigurationExpressions} + Guice {@code @Provides} 显式绑定。
  */
 class ValueInjectionTest {
-    
+
     @Test
-    void testValueInjection() {
-        AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
-        context.register(TestService.class);
-        context.refresh();
-        
-        TestService service = context.getBean(TestService.class);
-        assertNotNull(service);
-        
-        // 验证 @Value 注入（从 application.yml 或默认值）
-        // 如果配置文件中存在，使用配置文件的值；否则使用默认值
-        String appName = service.getAppName();
-        int serverPort = service.getServerPort();
-        
-        // 验证值不为 null（如果配置文件存在）
-        // 或者验证默认值（如果配置文件不存在）
-        assertNotNull(appName, "App name should not be null");
-        assertTrue(serverPort > 0, "Server port should be > 0");
+    @DisplayName("从 YAML 解析占位符（与 profile 装载顺序一致）")
+    void resolvesPlaceholderFromYaml() {
+        String previousProfile = System.getProperty("app.profile");
+        try {
+            System.setProperty("app.profile", "dev");
+            ServerConfiguration serverConfiguration = ServerConfiguration.builder()
+                    .serverName("test-server")
+                    .configFolder("target/test-config-nonexistent-xyz")
+                    .build();
+            ConfigurationService cs = new ConfigurationService(serverConfiguration, new ConfigurationRefreshRegistry(), true);
+
+            assertEquals("network-service",
+                    ConfigurationExpressions.resolveRequiredString(cs, "${app.name}"));
+            assertEquals(8081, ConfigurationExpressions.resolveInt(cs, "${server.port:0}"));
+        } finally {
+            if (previousProfile == null) {
+                System.clearProperty("app.profile");
+            } else {
+                System.setProperty("app.profile", previousProfile);
+            }
+        }
     }
-    
+
     @Test
-    void testValueWithDefault() {
-        AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
-        context.register(TestServiceWithDefault.class);
-        context.refresh();
-        
-        TestServiceWithDefault service = context.getBean(TestServiceWithDefault.class);
-        assertNotNull(service);
-        
-        // 验证默认值
-        assertEquals(9999, service.getDefaultPort());
-    }
-    
-    /**
-     * 测试服务类 - 使用 @Value 注入
-     */
-    @Component
-    static class TestService {
-        
-        @Value("${app.name}")
-        private String appName;
-        
-        @Value("${server.port}")
-        private int serverPort;
-        
-        public String getAppName() {
-            return appName;
-        }
-        
-        public int getServerPort() {
-            return serverPort;
-        }
-    }
-    
-    /**
-     * 测试服务类 - 使用 @Value 带默认值
-     */
-    @Component
-    static class TestServiceWithDefault {
-        
-        @Value("${dtc.services.tcp.port:9999}")
-        private int defaultPort;
-        
-        public int getDefaultPort() {
-            return defaultPort;
-        }
+    @DisplayName("占位符默认值与 setConfiguration 覆盖")
+    void placeholderDefaultAndExplicitKey() {
+        ServerConfiguration serverConfiguration = ServerConfiguration.builder()
+                .serverName("unit")
+                .configFolder("target/absent")
+                .build();
+        ConfigurationService cs = new ConfigurationService(serverConfiguration, new ConfigurationRefreshRegistry(), false);
+        cs.setConfiguration("my.key", "v1");
+
+        assertEquals("v1", ConfigurationExpressions.resolvePlaceholder(cs, "${my.key}"));
+        assertEquals("fallback", ConfigurationExpressions.resolvePlaceholder(cs, "${missing:fallback}"));
     }
 }

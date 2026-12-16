@@ -7,8 +7,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.dtc.api.annotations.NotNull;
-import com.dtc.core.network.http.handler.HttpRequestDecoder;
-import com.dtc.core.network.http.handler.HttpResponseEncoder;
 import com.dtc.core.serialization.ProtobufSerializer;
 
 import io.netty.buffer.ByteBuf;
@@ -43,8 +41,6 @@ public class CodecFactory {
     @NotNull
     public ChannelHandler createDecoder(@NotNull String protocolType) {
         switch (protocolType.toLowerCase()) {
-            case "http":
-                return new HttpRequestDecoder();
             case "protobuf":
                 return new ProtobufDecoder(serializer);
             case "custom":
@@ -65,8 +61,6 @@ public class CodecFactory {
     @NotNull
     public ChannelHandler createEncoder(@NotNull String protocolType) {
         switch (protocolType.toLowerCase()) {
-            case "http":
-                return new HttpResponseEncoder();
             case "protobuf":
                 return new ProtobufEncoder(serializer);
             case "custom":

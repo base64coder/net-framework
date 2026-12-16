@@ -14,7 +14,7 @@ class MqttQoSTest {
     
     @Test
     void testAllQoSLevels() {
-        assertEquals(3, MqttQoS.values().length);
+        assertEquals(4, MqttQoS.values().length);
         
         assertNotNull(MqttQoS.AT_MOST_ONCE);
         assertNotNull(MqttQoS.AT_LEAST_ONCE);
@@ -26,6 +26,7 @@ class MqttQoSTest {
         assertEquals(0, MqttQoS.AT_MOST_ONCE.getValue());
         assertEquals(1, MqttQoS.AT_LEAST_ONCE.getValue());
         assertEquals(2, MqttQoS.EXACTLY_ONCE.getValue());
+        assertEquals(128, MqttQoS.FAILURE.getValue());
     }
     
     @Test
